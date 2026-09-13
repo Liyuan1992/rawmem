@@ -1,0 +1,23 @@
+README.md
+  s_ae88d366921458::t_def6fb6535e211 36-61
+  s_ae88d366921458::t_5e819ea50edab7 3-4
+README.zh-CN.md
+  s_ae88d366921458::t_def6fb6535e211 15,17-30,40-41,43,45
+  s_ae88d366921458::t_5e819ea50edab7 1-14,16,31-39,42,44,46-162
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c8351d70e95b03bcd8ee14d2639612a8ddbb9497",
+  "prompts": {},
+  "sessions": {
+    "s_ae88d366921458": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a0958a-cd3c-7c11-95fb-d1ba41a560a3",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "liyuan199289 <liyuan199289@gmail.com>"
+    }
+  }
+}
