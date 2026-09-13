@@ -14,7 +14,7 @@ import os
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
-from .ledger import build_event, summarize
+from .ledger import _atomic_write_json, build_event, summarize
 
 STATE_SCHEMA = "rawmem.tailer_state.v1"
 MAX_READ_BYTES = 8 * 1024 * 1024
@@ -43,11 +43,7 @@ class TailState:
         return entry
 
     def save(self) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.path.write_text(
-            json.dumps(self.data, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
-            encoding="utf-8",
-        )
+        _atomic_write_json(self.path, self.data)
 
 
 def read_new_lines(path: Path, entry: dict[str, Any], *, max_bytes: int = MAX_READ_BYTES) -> list[str]:
@@ -66,20 +62,29 @@ def read_new_lines(path: Path, entry: dict[str, Any], *, max_bytes: int = MAX_RE
         with path.open("rb") as handle:
             handle.seek(offset)
             chunk = handle.read(max_bytes)
+            # A batch budget must never split a source record. Read through
+            # the newline of an oversized record; incomplete records wait.
+            if len(chunk) == max_bytes and b"\n" not in chunk:
+                chunk += handle.readline()
     except OSError:
         return []
     newline_index = chunk.rfind(b"\n")
     if newline_index < 0:
-        # Incomplete trailing line; consume it only if the chunk is full,
-        # otherwise wait for the writer to finish the line.
-        if len(chunk) < max_bytes:
-            entry["offset"] = offset
-            return []
-        newline_index = len(chunk) - 1
+        entry["offset"] = offset
+        return []
     consumed = chunk[: newline_index + 1]
     entry["offset"] = offset + len(consumed)
-    text = consumed.decode("utf-8", errors="replace")
-    return [line for line in text.splitlines() if line.strip()]
+    lines = []
+    positions = []
+    position = offset
+    for raw in consumed.splitlines(keepends=True):
+        text = raw.decode("utf-8", errors="replace").rstrip("\r\n")
+        if text.strip():
+            lines.append(text)
+            positions.append(position)
+        position += len(raw)
+    entry["_line_offsets"] = positions
+    return lines
 
 
 class FileTailer:
@@ -117,12 +122,15 @@ class FileTailer:
                     except OSError:
                         pass
                     continue
-            for line in read_new_lines(path, entry):
+            lines = read_new_lines(path, entry)
+            positions = entry.pop("_line_offsets", [])
+            for line, position in zip(lines, positions):
                 try:
                     event = self.parse_line(line, entry, path)
                 except (ValueError, KeyError, TypeError):
                     event = None
                 if event is not None:
+                    event["payload"]["source_record"] = {"path": str(path), "offset": position}
                     events.append(event)
         tstate["initialized"] = True
         return events
@@ -159,14 +167,14 @@ class ClaudeCodeTailer(FileTailer):
         root: str | Path | None = None,
         include_assistant: bool = True,
         include_sidechain: bool = False,
-        max_chars: int = 6000,
+        max_chars: int | None = None,
         backfill: bool = False,
     ) -> None:
         super().__init__(backfill=backfill)
         self.root = Path(root) if root else Path.home() / ".claude" / "projects"
         self.include_assistant = include_assistant
         self.include_sidechain = include_sidechain
-        self.max_chars = max_chars
+        # Legacy max_chars is accepted for compatibility, never used to cut evidence.
 
     def discover(self) -> Iterable[Path]:
         if not self.root.is_dir():
@@ -189,8 +197,7 @@ class ClaudeCodeTailer(FileTailer):
         text = _extract_text_blocks(message.get("content"))
         if not text.strip():
             return None
-        truncated = len(text) > self.max_chars
-        text = text[: self.max_chars]
+        truncated = False
         cwd = data.get("cwd")
         project = Path(cwd).name if cwd else "unknown"
         tags = ["agent", "claude-code"]
@@ -225,13 +232,13 @@ class CodexTailer(FileTailer):
         *,
         root: str | Path | None = None,
         include_assistant: bool = True,
-        max_chars: int = 6000,
+        max_chars: int | None = None,
         backfill: bool = False,
     ) -> None:
         super().__init__(backfill=backfill)
         self.root = Path(root) if root else Path.home() / ".codex" / "sessions"
         self.include_assistant = include_assistant
-        self.max_chars = max_chars
+        # Legacy max_chars is accepted for compatibility, never used to cut evidence.
 
     def discover(self) -> Iterable[Path]:
         if not self.root.is_dir():
@@ -243,7 +250,7 @@ class CodexTailer(FileTailer):
         # baseline skips historical content so later turns get a project.
         try:
             with path.open("rb") as handle:
-                first = handle.readline(65536)
+                first = handle.readline()
             data = json.loads(first.decode("utf-8", errors="replace"))
         except (OSError, json.JSONDecodeError, ValueError):
             return
@@ -275,8 +282,7 @@ class CodexTailer(FileTailer):
         text = payload.get("message")
         if not isinstance(text, str) or not text.strip():
             return None
-        truncated = len(text) > self.max_chars
-        text = text[: self.max_chars]
+        truncated = False
         cwd = entry["meta"].get("cwd")
         project = Path(cwd).name if cwd else "unknown"
         return build_event(
@@ -306,13 +312,13 @@ class CursorTailer(FileTailer):
         *,
         root: str | Path | None = None,
         include_assistant: bool = True,
-        max_chars: int = 6000,
+        max_chars: int | None = None,
         backfill: bool = False,
     ) -> None:
         super().__init__(backfill=backfill)
         self.root = Path(root) if root else Path.home() / ".cursor" / "projects"
         self.include_assistant = include_assistant
-        self.max_chars = max_chars
+        # Legacy max_chars is accepted for compatibility, never used to cut evidence.
 
     def discover(self) -> Iterable[Path]:
         if not self.root.is_dir():
@@ -345,8 +351,7 @@ class CursorTailer(FileTailer):
         text = _extract_text_blocks(message.get("content"))
         if not text.strip():
             return None
-        truncated = len(text) > self.max_chars
-        text = text[: self.max_chars]
+        truncated = False
         project = str(entry["meta"].get("project") or "unknown")
         session_id = (
             data.get("sessionId")
@@ -388,7 +393,7 @@ class DeepSeekHarnessTailer(FileTailer):
         root: str | Path | None = None,
         include_assistant: bool = True,
         include_tool_metadata: bool = True,
-        max_chars: int = 6000,
+        max_chars: int | None = None,
         backfill: bool = False,
     ) -> None:
         super().__init__(backfill=backfill)
@@ -400,7 +405,7 @@ class DeepSeekHarnessTailer(FileTailer):
             self.root = home / "sessions"
         self.include_assistant = include_assistant
         self.include_tool_metadata = include_tool_metadata
-        self.max_chars = max_chars
+        # Legacy max_chars is accepted for compatibility, never used to cut evidence.
 
     def discover(self) -> Iterable[Path]:
         if not self.root.is_dir():
@@ -591,8 +596,7 @@ class DeepSeekHarnessTailer(FileTailer):
 
         if not text.strip():
             return None
-        truncated = len(text) > self.max_chars
-        text = text[: self.max_chars]
+        truncated = False
         cwd = entry["meta"].get("cwd")
         project = Path(cwd).name if cwd else "unknown"
         payload.update(
@@ -722,6 +726,24 @@ def build_tailers_from_config(
 ) -> list[Any]:
     """Instantiate enabled tailers from the daemon.tailers config section."""
     tailers: list[Any] = []
+    from .opencode import OpenCodeTailer
+    from .cline import ClineTailer
+    for key, adapter in (("opencode", OpenCodeTailer), ("cline", ClineTailer)):
+        section = tailer_config.get(key) or {}
+        if section.get("enabled", False):
+            tailers.append(adapter(root=section.get("root"), backfill=backfill))
+    kimi_cfg = tailer_config.get("kimi_code") or {}
+    if kimi_cfg.get("enabled", False):
+        from .kimi import KimiCodeTailer
+        tailers.append(KimiCodeTailer(root=kimi_cfg.get("root"), backfill=backfill))
+    workbuddy_cfg = tailer_config.get("workbuddy") or {}
+    if workbuddy_cfg.get("enabled", False):
+        from .workbuddy import WorkBuddyTailer
+        tailers.append(WorkBuddyTailer(root=workbuddy_cfg.get("root"), backfill=backfill))
+    openclaw_cfg = tailer_config.get("openclaw") or {}
+    if openclaw_cfg.get("enabled", False):
+        from .openclaw import OpenClawTailer
+        tailers.append(OpenClawTailer(root=openclaw_cfg.get("root"), backfill=backfill))
     claude_cfg = tailer_config.get("claude_code") or {}
     if claude_cfg.get("enabled", True):
         tailers.append(
@@ -729,7 +751,6 @@ def build_tailers_from_config(
                 root=claude_cfg.get("root"),
                 include_assistant=claude_cfg.get("include_assistant", True),
                 include_sidechain=claude_cfg.get("include_sidechain", False),
-                max_chars=int(claude_cfg.get("max_chars", 6000)),
                 backfill=backfill,
             )
         )
@@ -739,7 +760,6 @@ def build_tailers_from_config(
             CodexTailer(
                 root=codex_cfg.get("root"),
                 include_assistant=codex_cfg.get("include_assistant", True),
-                max_chars=int(codex_cfg.get("max_chars", 6000)),
                 backfill=backfill,
             )
         )
@@ -749,7 +769,6 @@ def build_tailers_from_config(
             CursorTailer(
                 root=cursor_cfg.get("root"),
                 include_assistant=cursor_cfg.get("include_assistant", True),
-                max_chars=int(cursor_cfg.get("max_chars", 6000)),
                 backfill=backfill,
             )
         )
@@ -762,7 +781,6 @@ def build_tailers_from_config(
                 include_tool_metadata=deepseek_cfg.get(
                     "include_tool_metadata", True
                 ),
-                max_chars=int(deepseek_cfg.get("max_chars", 6000)),
                 backfill=backfill,
             )
         )

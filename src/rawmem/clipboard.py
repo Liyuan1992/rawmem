@@ -59,10 +59,10 @@ class ClipboardTailer:
     def __init__(
         self,
         *,
-        max_chars: int = 20000,
+        max_chars: int | None = None,
         reader: Callable[[], str | None] | None = None,
     ) -> None:
-        self.max_chars = max_chars
+        # Legacy max_chars is ignored; capture preserves the complete text.
         self.reader = reader or read_clipboard_text
 
     def poll(self, state: TailState) -> list[dict[str, Any]]:
@@ -84,8 +84,8 @@ class ClipboardTailer:
             # Baseline: whatever was on the clipboard before the daemon
             # started may be stale or private; only capture changes.
             return []
-        truncated = len(text) > self.max_chars
-        stored = text[: self.max_chars]
+        truncated = False
+        stored = text
         return [
             build_event(
                 source="clipboard",

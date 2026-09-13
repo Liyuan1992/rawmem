@@ -89,17 +89,17 @@ class ClaudeCodeTailerTests(unittest.TestCase):
             self.assertEqual(len(events), 1)
             self.assertEqual(events[0]["raw_text"], "history")
 
-    def test_truncates_long_turns(self) -> None:
+    def test_preserves_long_turns_even_with_legacy_limit(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "projects"
             (root / "demo").mkdir(parents=True)
             (root / "demo" / "s.jsonl").write_text(
-                claude_line("user", "x" * 500) + "\n", encoding="utf-8"
+                claude_line("user", "x" * 10000) + "\n", encoding="utf-8"
             )
             state = TailState(Path(tmp) / "state.json")
             events = ClaudeCodeTailer(root=root, backfill=True, max_chars=100).poll(state)
-            self.assertEqual(len(events[0]["raw_text"]), 100)
-            self.assertTrue(events[0]["payload"]["truncated"])
+            self.assertEqual(len(events[0]["raw_text"]), 10000)
+            self.assertFalse(events[0]["payload"]["truncated"])
 
 
 class CodexTailerTests(unittest.TestCase):
@@ -307,7 +307,7 @@ class PowerShellHistoryTailerTests(unittest.TestCase):
 
 
 class ClipboardTailerTests(unittest.TestCase):
-    def test_baseline_dedupe_and_truncation(self) -> None:
+    def test_baseline_dedupe_and_full_text(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             state = TailState(Path(tmp) / "state.json")
             values = ["first", "first", "second", "second", "x" * 50]
@@ -319,8 +319,8 @@ class ClipboardTailerTests(unittest.TestCase):
             self.assertEqual(events[0]["raw_text"], "second")
             self.assertEqual(tailer.poll(state), [])
             events = tailer.poll(state)
-            self.assertEqual(events[0]["raw_text"], "x" * 10)
-            self.assertTrue(events[0]["payload"]["truncated"])
+            self.assertEqual(events[0]["raw_text"], "x" * 50)
+            self.assertFalse(events[0]["payload"]["truncated"])
 
     def test_state_survives_reload(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

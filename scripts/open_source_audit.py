@@ -19,7 +19,7 @@ PRIVATE_PATH_PATTERNS = [
     re.compile(r"E:\\", re.IGNORECASE),
 ]
 
-PATH_SCAN_SUFFIXES = {".md", ".py", ".toml", ".json", ".js", ".html", ".yml", ".yaml"}
+PATH_SCAN_SUFFIXES = {".md", ".py", ".toml", ".json", ".js", ".cjs", ".html", ".yml", ".yaml"}
 PRIVATE_PATH_ALLOWLIST_PREFIXES = {"tests/"}
 
 CODE_GUARDS = [
@@ -43,7 +43,7 @@ CODE_GUARDS = [
 
 def tracked_files() -> list[Path]:
     result = subprocess.run(
-        ["git", "ls-files"],
+        ["git", "ls-files", "--cached", "--others", "--exclude-standard"],
         cwd=ROOT,
         capture_output=True,
         text=True,

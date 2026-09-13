@@ -109,27 +109,29 @@ def default_global_config() -> dict[str, Any]:
                 "interval_seconds": 120,
                 "ignore_globs": DEFAULT_IGNORE_GLOBS,
             },
-            "tailers": {
+              "tailers": {
+                  "opencode": {"enabled": False, "interval_seconds": 20, "root": None},
+                  "cline": {"enabled": False, "interval_seconds": 20, "root": None},
+                  "kimi_code": {"enabled": False, "interval_seconds": 20, "root": None},
+                "openclaw": {"enabled": False, "interval_seconds": 20, "root": None},
+                "workbuddy": {"enabled": False, "interval_seconds": 20, "root": None},
                 "claude_code": {
                     "enabled": True,
                     "interval_seconds": 20,
                     "include_assistant": True,
                     "include_sidechain": False,
-                    "max_chars": 6000,
                     "root": None,
                 },
                 "codex": {
                     "enabled": True,
                     "interval_seconds": 20,
                     "include_assistant": True,
-                    "max_chars": 6000,
                     "root": None,
                 },
                 "cursor": {
                     "enabled": True,
                     "interval_seconds": 20,
                     "include_assistant": True,
-                    "max_chars": 6000,
                     "root": None,
                 },
                 "deepseek_harness": {
@@ -137,7 +139,6 @@ def default_global_config() -> dict[str, Any]:
                     "interval_seconds": 20,
                     "include_assistant": True,
                     "include_tool_metadata": True,
-                    "max_chars": 6000,
                     "root": None,
                 },
                 "powershell_history": {
@@ -149,7 +150,6 @@ def default_global_config() -> dict[str, Any]:
                 "clipboard": {
                     "enabled": False,
                     "interval_seconds": 4,
-                    "max_chars": 20000,
                 },
             },
         },

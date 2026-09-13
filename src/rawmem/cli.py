@@ -16,9 +16,9 @@ from .archive import (
     verify_sealed_archive,
 )
 from .archive_format import assert_active_ledger
+from .capture import append_capture as append_event
 from .ledger import (
     LedgerCursor,
-    append_event,
     artifact_dir_for,
     build_event,
     file_artifact,

@@ -9,6 +9,7 @@ needs exactly one process and one autostart entry.
 from __future__ import annotations
 
 import hashlib
+import copy
 import json
 import os
 import sys
@@ -19,8 +20,9 @@ from pathlib import Path
 from typing import Any, Callable, TextIO
 
 from .clipboard import ClipboardTailer
+from .capture import append_capture as append_event
 from .config import load_global_config, new_capture_token
-from .ledger import append_event, build_event, default_home, resolve_ledger_path, utc_now_iso
+from .ledger import build_event, default_home, resolve_ledger_path, utc_now_iso
 from .privacy import CapturePolicy
 from .tailers import TailState, build_tailers_from_config
 from .watcher import watch_once
@@ -60,6 +62,7 @@ class PeriodicTask:
         self.last_run_ts = utc_now_iso()
         try:
             result = self.run()
+            self.last_error = None
             if isinstance(result, CaptureRunResult):
                 self.events += result.events
                 self.skipped += result.skipped
@@ -96,6 +99,16 @@ def build_tasks(
 
     def make_tailer_task(tailer: Any, interval: float) -> PeriodicTask:
         def run() -> CaptureRunResult:
+            checkpoint = copy.deepcopy(state.data)
+            try:
+                return capture()
+            except Exception:
+                # Failed writes must not acknowledge unread evidence. A retry
+                # may repeat an already appended event (at-least-once capture).
+                state.data = checkpoint
+                raise
+
+        def capture() -> CaptureRunResult:
             events = tailer.poll(state)
             saved = 0
             skipped = 0
@@ -105,8 +118,8 @@ def build_tasks(
                 if not decision.accepted or decision.event is None:
                     skipped += 1
                     continue
-                append_event(ledger, decision.event)
-                saved += 1
+                result = append_event(ledger, decision.event)
+                saved += int(not result.get("_capture_duplicate"))
                 redactions += decision.redaction_count
             state.save()
             coverage = tailer.coverage(state)
@@ -127,7 +140,7 @@ def build_tasks(
 
     clip_cfg = tailer_cfg.get("clipboard") or {}
     if clip_cfg.get("enabled", True):
-        clip_tailer = ClipboardTailer(max_chars=int(clip_cfg.get("max_chars", 20000)))
+        clip_tailer = ClipboardTailer()
         tasks.append(make_tailer_task(clip_tailer, float(clip_cfg.get("interval_seconds", 4))))
 
     watch_cfg = daemon_cfg.get("watch") or {}
@@ -223,6 +236,7 @@ def run_daemon(
     backfill: bool = False,
     log_file: str | Path | None = None,
     config: dict[str, Any] | None = None,
+    stop_requested: Callable[[], bool] | None = None,
 ) -> int:
     cfg = config or load_global_config()
     ledger = resolve_ledger_path(cfg.get("ledger"))
@@ -300,7 +314,7 @@ def run_daemon(
             return 0
         last_status = 0.0
         reported_errors: dict[str, str] = {}
-        while True:
+        while not (stop_requested and stop_requested()):
             now = time.monotonic()
             for task in tasks:
                 task.tick(now)
@@ -314,8 +328,12 @@ def run_daemon(
     finally:
         if server is not None:
             server.shutdown()
+            server.server_close()
         state.save()
         write_status(tasks, ledger=ledger, serve_info=serve_info, started_ts=started_ts)
+        if log_file:
+            log.close()
+    return 0
 
 
 def read_status() -> dict[str, Any] | None:

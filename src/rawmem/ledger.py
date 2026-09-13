@@ -154,6 +154,7 @@ def infer_project(cwd: str | Path | None = None) -> str:
     try:
         result = subprocess.run(
             ["git", "rev-parse", "--show-toplevel"],
+            creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
             cwd=base,
             capture_output=True,
             text=True,

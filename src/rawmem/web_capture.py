@@ -7,7 +7,8 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import parse_qs, urlparse
 
-from .ledger import append_event, build_event, resolve_ledger_path
+from .capture import append_capture as append_event
+from .ledger import build_event, resolve_ledger_path
 
 
 DEFAULT_ALLOWED_ORIGINS = [
@@ -16,6 +17,18 @@ DEFAULT_ALLOWED_ORIGINS = [
     "chrome-extension://",
     "moz-extension://",
 ]
+
+CONNECT_PAGE = """<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>连接 rawmem 浏览器插件</title><style>
+body{font:18px/1.8 system-ui,sans-serif;max-width:680px;margin:12vh auto;padding:24px;background:#f6f5f1;color:#22352e}
+h1{font-size:32px}li{margin:12px 0}small{color:#53675d}
+</style><h1>最后一步：连接浏览器</h1>
+<ol><li>在 Chrome 或 Edge 的扩展管理页开启开发者模式，选择“加载已解压的扩展程序”。
+选择 rawmem 软件打开的 browser-extension 文件夹。</li>
+<li>回到本页，点击浏览器工具栏里的 rawmem 插件。显示“已连接”后即可关闭本页。</li></ol>
+<p>以后，在想保存的页面点击插件即可。没有点击，就不会保存网页。</p>
+<small>只保存在本机。不需要登录，也不需要手动填写连接信息。请勿分享此连接页的地址。</small></html>"""
 
 
 def build_bookmarklet(endpoint: str = "http://127.0.0.1:8765/capture", *, token: str | None = None) -> str:
@@ -61,6 +74,16 @@ def create_capture_server(
 
         def do_GET(self) -> None:  # noqa: N802
             path = urlparse(self.path).path
+            if path == "/connect":
+                # The desktop supplies the secret in a fragment, never HTTP.
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Referrer-Policy", "no-referrer")
+                self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'")
+                self.end_headers()
+                self.wfile.write(CONNECT_PAGE.encode("utf-8"))
+                return
             if path == "/health":
                 self._json({"ok": True, "auth": "required" if require_token else "disabled"})
                 return
@@ -92,9 +115,12 @@ def create_capture_server(
             if not self._authorized(parsed.query):
                 self._json({"ok": False, "error": "unauthorized"}, status=401)
                 return
-            length = int(self.headers.get("Content-Length", "0"))
-            if length > 1_000_000:
-                self.send_error(413, "payload too large")
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if length <= 0:
+                    raise ValueError("Content-Length must be positive")
+            except ValueError:
+                self._json({"ok": False, "error": "invalid_content_length"}, status=400)
                 return
             try:
                 body = self.rfile.read(length).decode("utf-8")
@@ -109,7 +135,7 @@ def create_capture_server(
             except Exception as exc:  # pragma: no cover - defensive HTTP boundary
                 self.send_error(400, str(exc))
                 return
-            self._json({"ok": True, "event_id": saved["event_id"]})
+            self._json({"ok": True, "event_id": saved["event_id"], "duplicate": bool(saved.get("_capture_duplicate"))})
 
         def log_message(self, format: str, *args: Any) -> None:
             return

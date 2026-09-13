@@ -46,6 +46,10 @@ where = ["src"]
   "docs/ARCHITECTURE.md",
   "docs/DEEPSEEK_HARNESS.md",
   "docs/LEDGER_PROTOCOL.md",
+  "docs/WINDOWS_RECORDER.md",
+  "docs/KIMI_CAPTURE.md",
+  "docs/OPENCODE_CLINE_CAPTURE.md",
+  "docs/WINDOWS_TEST_REPORT.md",
   "docs/RELEASE_CHECKLIST.md",
   "docs/SETUP.md",
 ]

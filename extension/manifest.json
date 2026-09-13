@@ -1,20 +1,36 @@
 {
   "manifest_version": 3,
   "name": "rawmem clip",
-  "version": "0.5.0",
+  "version": "0.8.0",
   "description": "Save the current selection or page into the local rawmem evidence ledger.",
-  "permissions": ["contextMenus", "activeTab", "scripting", "storage"],
-  "host_permissions": ["http://127.0.0.1/*", "http://localhost/*"],
-  "background": { "service_worker": "background.js" },
-  "action": { "default_title": "rawmem: save selection (or page when nothing selected)" },
+  "permissions": [
+    "contextMenus",
+    "activeTab",
+    "scripting",
+    "storage"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1/*",
+    "http://localhost/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "点击保存当前页面已加载的文字"
+  },
   "options_page": "options.html",
   "commands": {
     "save-selection": {
-      "suggested_key": { "default": "Alt+Shift+S" },
+      "suggested_key": {
+        "default": "Alt+Shift+S"
+      },
       "description": "Save current selection to rawmem"
     },
     "save-page": {
-      "suggested_key": { "default": "Alt+Shift+P" },
+      "suggested_key": {
+        "default": "Alt+Shift+P"
+      },
       "description": "Save current page text to rawmem"
     }
   }

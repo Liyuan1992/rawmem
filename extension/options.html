@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html>
+<html lang="zh-CN">
   <head>
     <meta charset="utf-8" />
     <title>rawmem clip options</title>
@@ -14,16 +14,20 @@
     </style>
   </head>
   <body>
-    <h2>rawmem clip</h2>
-    <label for="endpoint">Capture endpoint (rawmem daemon)</label>
+    <h2>rawmem 网页保存</h2>
+    <p>在 rawmem 软件中点击“安装 / 连接浏览器插件”，按引导完成连接，无需手动填写。</p>
+    <p>点击插件保存当前页面已加载的文字；不会自动采集浏览记录，也不会加载尚未显示的历史对话。</p>
+    <details><summary>高级连接设置</summary>
+    <label for="endpoint">本机连接地址</label>
     <input id="endpoint" type="text" placeholder="http://127.0.0.1:8765/capture" />
-    <label for="token">Capture token</label>
+    <label for="token">本机连接令牌</label>
     <input id="token" type="password" autocomplete="off" />
     <div class="actions">
-      <button id="save">Save</button>
-      <button id="test">Test connection</button>
+      <button id="save">保存</button>
+      <button id="test">测试连接</button>
     </div>
     <div id="status" role="status" aria-live="polite"></div>
+    </details>
     <script src="options.js"></script>
   </body>
 </html>

@@ -4,7 +4,7 @@ const endpointInput = document.getElementById("endpoint");
 const tokenInput = document.getElementById("token");
 const status = document.getElementById("status");
 
-chrome.storage.sync.get({ endpoint: DEFAULT_ENDPOINT, token: "" }, ({ endpoint, token }) => {
+chrome.storage.local.get({ endpoint: DEFAULT_ENDPOINT, token: "" }, ({ endpoint, token }) => {
   endpointInput.value = endpoint;
   tokenInput.value = token;
 });
@@ -12,7 +12,7 @@ chrome.storage.sync.get({ endpoint: DEFAULT_ENDPOINT, token: "" }, ({ endpoint, 
 document.getElementById("save").addEventListener("click", () => {
   const endpoint = endpointInput.value.trim() || DEFAULT_ENDPOINT;
   const token = tokenInput.value.trim();
-  chrome.storage.sync.set({ endpoint, token }, () => {
+  chrome.storage.local.set({ endpoint, token }, () => {
     showStatus("saved");
   });
 });

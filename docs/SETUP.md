@@ -1,5 +1,8 @@
 # One-Time Setup
 
+For setup without a terminal, see the [Windows recorder preview](WINDOWS_RECORDER.md).
+The CLI instructions below remain available for existing installations.
+
 `rawmem` is most useful when it is configured once and then quietly captures
 normal work evidence in the background. The design principle: **passive over
 self-report** — tail what other tools already write instead of asking humans
@@ -52,7 +55,7 @@ use `rawmem doctor --strict` when every optional integration is expected.
 | Clipboard | daemon poller | Zero after opt-in | deduped clipboard text changes |
 | Git lifecycle, all repos | `setup --global` (core.hooksPath) | One-time | commit/checkout/merge/rewrite/push snapshots |
 | File changes | daemon watcher (`daemon.watch.roots`) | One-time | batched created/modified/deleted paths |
-| Browser pages | MV3 extension in `extension/` | One-time | selection or page text, title, URL |
+| Browser pages | MV3 extension in `extension/` | Click per capture | loaded page or explicitly selected text, title, URL |
 | Any tool with JSON | `rawmem ingest` / POST `/capture` | Low | arbitrary adapter events |
 | Manual notes | `rawmem capture` / `rawmem clip` | Explicit | any typed or clipped text |
 

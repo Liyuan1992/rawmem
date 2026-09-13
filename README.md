@@ -31,6 +31,11 @@ Disk is cheap. Missing history is expensive.
 
 ## Install
 
+For the Windows graphical recorder preview (choose a storage folder, logon
+startup, and optional click-to-save browser extension), see
+[Windows recorder](docs/WINDOWS_RECORDER.md). A local build produces a standalone
+`dist/rawmem.exe`; this preview is not a published or signed release.
+
 ```powershell
 git clone https://github.com/Liyuan1992/rawmem.git
 cd rawmem
@@ -146,12 +151,19 @@ rawmem git-snapshot
 
 ## Current Coverage
 
+Capture preserves complete supported text without a character cap, including
+when old configurations still contain `max_chars`. Source batch sizes are
+processing budgets and never split complete records. Browser capture saves
+only the loaded document on an explicit click; it does not fetch hidden history.
+
 | Surface | How | What lands in the ledger |
 | --- | --- | --- |
 | Claude Code sessions | daemon tailer (zero friction) | user/assistant turns, project, session, branch |
 | Codex sessions | daemon tailer (zero friction) | user/assistant turns, project, session |
 | Cursor agent transcripts | daemon tailer (zero friction) | user/assistant turns, workspace, session |
 | DeepSeek Harness sessions | opt-in daemon tailer (zero friction after setup) | direct user/model turns; tool name/id/status metadata only |
+| WorkBuddy local history | opt-in daemon tailer (desktop setup enables it) | 5.1-style JSONL message text and source identity |
+| OpenClaw local history | opt-in daemon tailer (desktop setup enables it) | legacy JSONL and new SQLite transcript messages; shared identity dedupe |
 | Shell commands | daemon tailer of PSReadLine history | every completed command line |
 | Clipboard | daemon poller (deduped, opt-in) | clipboard text changes |
 | Git lifecycle, all repos | `setup --global --yes` core.hooksPath hooks | commit/checkout/merge/rewrite/push snapshots |

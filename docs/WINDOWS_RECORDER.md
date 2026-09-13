@@ -1,0 +1,155 @@
+# Windows recorder preview
+
+rawmem records original text. It does not summarize conversations into memory,
+answer questions, or continuously monitor browser pages.
+
+## First run
+
+1. Open `rawmem.exe`. Python and a terminal are not required.
+2. Choose the folder for `events.jsonl` and whether to start recording at logon.
+3. Click **开始记录**. This explicitly enables the local conversation sources
+   named on that screen. Existing history is baselined; new records are captured.
+4. Optionally click **安装 / 连接浏览器插件**. Load the supplied
+   `browser-extension` folder in Chrome or Edge, return to the connection page,
+   and click the rawmem toolbar icon. No token copying is required.
+
+Closing the settings window leaves the recorder running. Reopen rawmem from
+the Windows Start menu
+to stop recording or change the logon setting. Stopping now does not uncheck
+logon startup. The initial storage location is fixed after setup; this preview
+does not move an existing ledger or silently switch its location.
+
+The executable installs a versioned copy of itself under
+`%LOCALAPPDATA%/rawmem/app/`, the browser extension under
+`%LOCALAPPDATA%/rawmem/browser-extension/`, and configuration, cursors and
+operational logs under `%LOCALAPPDATA%/rawmem/state/`. The evidence ledger and
+its integrity sidecars go to the user-selected folder. The desktop uses a
+separate state directory and localhost port from an existing CLI installation.
+Selecting the same sources in both installations can record them twice.
+
+Logon startup uses the current user's Windows Run entry `RawmemRecorder`.
+The Start menu shortcut points to the installed copy and its explicit state directory.
+No administrator access, global PATH change or global Git hook is needed.
+The stable installed copy lets the user remove the original download.
+To remove startup, uncheck it and save settings before removing the application.
+The application does not remove saved evidence.
+
+## What is recorded
+
+| Source | Current boundary |
+| --- | --- |
+| Codex | Supported local JSONL user/assistant message events |
+| Claude Code | Supported local JSONL user/assistant turns; existing sidechain policy remains |
+| Cursor | Supported local JSONL agent transcripts, not every Cursor storage version |
+| DeepSeek Harness | Supported plain/compressed local sessions; separate from DeepSeek web chat |
+| WorkBuddy | 5.1-style `projects/<workspace>/<session>.jsonl` message events with string, input_text and output_text blocks |
+| OpenClaw | Local legacy JSONL and SQLite `transcript_events` records, including a configured local state directory |
+| Browser, including web/remote AI tools | Explicit click captures loaded text, open shadow roots and accessible same-origin frames; selection uses context menu or shortcut |
+
+There is no capture-time character limit. Old `max_chars` settings and legacy
+constructor arguments are ignored. Original supported text stays in `raw_text`;
+the existing small `summary` field does not replace it. Read/export/MCP budgets
+still apply when someone retrieves evidence. Existing privacy filtering and
+credential redaction still apply before append.
+
+The toolbar always saves the loaded page, even if some text happens to be
+selected. The extension has no page polling, navigation capture, or background
+content script. It reports success only after receiving an event receipt from
+the local ledger. Credentials are kept in extension-local storage, not synced
+to a browser account. A previous synced configuration migrates on capture.
+
+This is text capture, not a full website or attachment archive. Virtualized or
+unloaded chat history, hidden content, images, inaccessible frames and deleted
+upstream text are not reconstructed. No site-specific DeepSeek completeness
+claim is made by the generic extractor. Browser transport/runtime limits can
+still cause an explicit failure; rawmem does not silently shorten a page.
+
+WorkBuddy's local adapter was derived from the storage contract in the official
+5.1.2 Windows distribution (`main/index.js`, history migration and session index
+implementations). The archive was inspected without installing or running it.
+Only independent adapter code and fictional fixtures belong in rawmem; the
+third-party distribution and extracted implementation are not bundled.
+
+OpenClaw's local adapter reads legacy JSONL and the official per-agent SQLite
+`transcript_events(session_id, seq, event_json)` contract. SQLite reads use
+read-only connections and a consistent read transaction, with a row batch
+budget that never shortens a message. Unknown schemas fail visibly. The adapter
+captures newly appended rows; edits of previously read SQLite rows are not
+currently tracked. No SSH connection, remote credentials or automatic remote
+capture is configured: the web/remote surface uses the explicit browser click.
+
+References checked for this implementation:
+
+- [WorkBuddy troubleshooting](https://cloud.tencent.com/document/faq/1831/134405)
+- [WorkBuddy versioned official downloads](https://www.codebuddy.cn/docs/workbuddy/Download-History)
+- [OpenClaw session storage](https://docs.openclaw.ai/reference/session-management-compaction/store)
+- [OpenClaw SQLite schema](https://github.com/openclaw/openclaw/blob/main/src/state/openclaw-agent-schema.sql)
+
+## Dedupe without losing distinct records
+
+- Repeated clicks on the same URL with the same loaded text return the existing
+  event receipt. A changed page is a new record.
+- Local adapters use source message IDs or exact file-record locations. The
+  same sentence in different messages or conversations is retained.
+- OpenClaw JSONL and SQLite use the same provider, conversation and message
+  identity, so overlapping migrated records are deduplicated.
+- The generic `payload.record_identity` contract contains `provider`,
+  `conversation`, and `record`. Two adapters providing the same identity and
+  complete text share a stored record. Changed text is retained as a new version.
+- Generic browser page text does not expose verified native message identities.
+  It is not automatically treated as equivalent to a local conversation. Those
+  captures remain separate rather than guessing a cross-channel match.
+
+The adjacent `events.jsonl.capture.sqlite3` index stores hashes and ledger
+offsets. It is derived, can be removed and rebuilt, and is not the evidence
+authority. Concurrent duplicate captures are serialized. Repeated capture does
+not rewrite old events or add duplicate bodies to the active ledger. Sealed
+archives are not opened implicitly for deduplication.
+
+## Build and verify
+
+Use a local virtual environment with PyInstaller and zstandard installed.
+The core library remains dependency-free; zstandard is bundled for Harness
+compressed sessions. Tkinter is provided by the Windows Python build.
+
+```powershell
+$env:PYTHONPATH = "src"
+python scripts/build_windows.py
+python -m unittest discover -s tests
+node --test tests/browser_capture.test.cjs
+python scripts/smoke_desktop.py dist/rawmem.exe
+python scripts/open_source_audit.py
+```
+
+The build uses an explicit extension resource allowlist. Do not bundle an
+entire working directory, user profile, state directory or real ledger.
+
+The packaged smoke test uses isolated synthetic sources: a new record exceeding
+8 MiB, a browser capture, duplicate process startup, ledger verification and
+graceful shutdown. It neither registers logon startup nor reads real sessions.
+Browser tests exercise the extension with a synthetic API environment; they
+are not a live Chrome/Edge installation or site-specific compatibility test.
+
+This first preview is unsigned and not published to a browser extension store.
+Developer-mode extension loading is still a manual browser step. Windows may
+show an unknown-publisher prompt. Actual Windows logon and live website
+acceptance remain separate from the isolated smoke test.
+
+See [the preview test report](WINDOWS_TEST_REPORT.md) for actual clean-Sandbox
+Edge installation, pairing, saving, failure feedback, and resume evidence.
+
+## Recording failure behavior
+
+Source batch limits do not split a JSONL record: an oversized line is read
+through its newline, and an incomplete line waits without advancing the cursor.
+Tailer state is written atomically. If appending fails, the in-memory source
+checkpoint rolls back for a retry. Replayed records with a stable capture
+identity deduplicate against the ledger. Unidentified sources retain
+at-least-once behavior rather than silently acknowledge evidence that never
+reached the ledger. Previously truncated records are not
+rewritten or automatically recovered by this update.
+# Kimi Code compatibility update
+
+The desktop preview also records new Kimi Code wire journals, including subagents.
+See [Kimi capture boundaries and verification](KIMI_CAPTURE.md). This support targets
+the new Kimi Code implementation, not the legacy Python kimi-cli.
