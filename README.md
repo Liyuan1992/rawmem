@@ -1,5 +1,7 @@
 # rawmem
 
+[English](README.md) | [简体中文](README.zh-CN.md)
+
 <!-- mcp-name: io.github.Liyuan1992/rawmem -->
 
 `rawmem` is a tiny local-first evidence ledger for AI and human workflows.
@@ -31,10 +33,32 @@ Disk is cheap. Missing history is expensive.
 
 ## Install
 
-For the Windows graphical recorder preview (choose a storage folder, logon
-startup, and optional click-to-save browser extension), see
-[Windows recorder](docs/WINDOWS_RECORDER.md). A local build produces a standalone
-`dist/rawmem.exe`; this preview is not a published or signed release.
+**New to programming? Choose the Windows app (EXE).** An EXE is a Windows
+program you open by double-clicking. Running it requires no Python installation
+or terminal commands.
+
+| Who it is for | Choose | Requirements |
+| --- | --- | --- |
+| Windows users who want a graphical app | Windows EXE preview | A built `rawmem.exe`; no Python required |
+| Developers who want commands or integrations | Python CLI | Python 3.10+ and Git for the source installation below |
+
+Choose one approach; you do not need both. **There is currently no downloadable
+release of the new EXE preview.** A developer must build it from source first.
+Users unfamiliar with programming can wait for an EXE release instead of
+following the Python commands below.
+
+### Windows app (EXE preview)
+
+Once you have a built `rawmem.exe`, double-click it, choose a storage folder,
+decide whether to start at logon, and click to begin recording. Browser saving
+requires the optional extension. See [Windows recorder](docs/WINDOWS_RECORDER.md)
+for setup and build instructions. This preview is unsigned and the extension
+still requires manual developer-mode installation.
+
+### Python CLI (for developers)
+
+EXE users can skip this section. With Python 3.10+ and Git installed, run these
+commands in PowerShell:
 
 ```powershell
 git clone https://github.com/Liyuan1992/rawmem.git
