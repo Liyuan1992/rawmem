@@ -1,0 +1,19 @@
+tests/test_desktop.py
+  s_ae88d366921458::t_9bb04547c23551 15-17
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "54ad32e28a236fe1d153a3d41486492506e303be",
+  "prompts": {},
+  "sessions": {
+    "s_ae88d366921458": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a0958a-cd3c-7c11-95fb-d1ba41a560a3",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "liyuan199289 <liyuan199289@gmail.com>"
+    }
+  }
+}
