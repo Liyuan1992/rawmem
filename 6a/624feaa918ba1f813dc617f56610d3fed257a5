@@ -1,0 +1,141 @@
+scripts/open_source_audit.py
+  s_ae88d366921458::t_37194c08d86b80 22,46
+tests/test_kimi.py
+  s_ae88d366921458::t_43207bfb898a49 1-53
+tests/test_snapshot_adapters.py
+  s_ae88d366921458::t_e6b4481a551c62 1-66
+src/rawmem/web_capture.py
+  s_ae88d366921458::t_b3590430ee591d 10-11,138
+  s_ae88d366921458::t_beba254a6607de 21-32,77-86,118-123
+scripts/desktop_entry.py
+  s_ae88d366921458::t_45292bae4551b6 1-4
+pyproject.toml
+  s_ae88d366921458::t_d3587ae0f51337 52
+  s_ae88d366921458::t_37194c08d86b80 50-51
+  s_ae88d366921458::t_58f5e69b230f01 49
+src/rawmem/openclaw.py
+  s_ae88d366921458::t_96c918bf769274 1-95
+tests/test_capture_dedupe.py
+  s_ae88d366921458::t_8c5de0d843c7ef 1-53
+tests/test_new_adapters.py
+  s_ae88d366921458::t_8c5de0d843c7ef 3-44,46-63,65-68,70-72
+  s_ae88d366921458::t_67bf130ca3155f 1-2,45,64,69
+src/rawmem/cline.py
+  s_ae88d366921458::t_ef6e84457b72a6 1-46
+tests/test_tailers.py
+  s_ae88d366921458::t_694963338e80ee 92,101-102,310,322-323
+  s_ae88d366921458::t_f09f7b4c71ac29 97
+src/rawmem/ledger.py
+  s_ae88d366921458::t_575d2b1239e077 157
+src/rawmem/kimi.py
+  s_ae88d366921458::t_dd5e68936169fd 1-37
+src/rawmem/config.py
+  s_ae88d366921458::t_96c918bf769274 116
+  s_ae88d366921458::t_a6505dda40762b 117
+  s_ae88d366921458::t_dd5e68936169fd 112,115
+  s_ae88d366921458::t_ef6e84457b72a6 113-114
+docs/WINDOWS_RECORDER.md
+  s_ae88d366921458::t_58f5e69b230f01 1-15,18-30,32-44,48-66,80-83,85,108-137,141-145,150
+  s_ae88d366921458::t_c4a4eee8a89076 106-107
+  s_ae88d366921458::t_3ae13f2c108226 16-17,31
+  s_ae88d366921458::t_6e485b87636130 151-155
+  s_ae88d366921458::t_d3587ae0f51337 138-140
+  s_ae88d366921458::t_eacbdf665d456e 45-47,67-79,84,86-105,146-149
+src/rawmem/tailers.py
+  s_ae88d366921458::t_b3590430ee591d 77-87,125-127,133
+  s_ae88d366921458::t_96c918bf769274 743-746
+  s_ae88d366921458::t_a6505dda40762b 739-742
+  s_ae88d366921458::t_bb26be85de693a 17,46,253
+  s_ae88d366921458::t_694963338e80ee 65-68,73-74,170,177,200,235,241,285,315,321,354,396,408,599
+  s_ae88d366921458::t_ef6e84457b72a6 729-734
+  s_ae88d366921458::t_dd5e68936169fd 735-738
+tests/test_desktop.py
+  s_ae88d366921458::t_b0c2ab2df6a759 7,51-53,55-62
+  s_ae88d366921458::t_bb26be85de693a 1-6,8-34
+  s_ae88d366921458::t_13ee3154a44f5b 54
+  s_ae88d366921458::t_b21c032483423a 35-50
+extension/manifest.json
+  s_ae88d366921458::t_f09f7b4c71ac29 4,6-21,25-27,31-33
+docs/SETUP.md
+  s_ae88d366921458::t_58f5e69b230f01 3-5,58
+src/rawmem/capture.py
+  s_ae88d366921458::t_b3590430ee591d 1-51,54-77,80-93
+  s_ae88d366921458::t_b96fb65736548a 52-53,78-79
+src/rawmem/clipboard.py
+  s_ae88d366921458::t_694963338e80ee 62,65,87-88
+extension/options.html
+  s_ae88d366921458::t_a60229fb584e32 2,17-21,23,26-27,30
+extension/background.js
+  s_ae88d366921458::t_8c5de0d843c7ef 33,36-69,77-78,100,113-115
+  s_ae88d366921458::t_f09f7b4c71ac29 28-31,88,102,111-112,118,132-169
+tests/browser_capture.test.cjs
+  s_ae88d366921458::t_d59c703af1fb4c 81-99
+  s_ae88d366921458::t_ee1f29e88ca31f 1-80
+tests/test_full_capture.py
+  s_ae88d366921458::t_bb26be85de693a 1-83
+src/rawmem/desktop.py
+  s_ae88d366921458::t_a8e42d4d0f47cd 1-336
+src/rawmem/daemon.py
+  s_ae88d366921458::t_575d2b1239e077 104,111
+  s_ae88d366921458::t_694963338e80ee 143
+  s_ae88d366921458::t_b3590430ee591d 23,25
+  s_ae88d366921458::t_be09b70e07d361 12,65,102-103,105-110,239,317,331,334-336
+  s_ae88d366921458::t_eacbdf665d456e 121-122
+scripts/build_windows.py
+  s_ae88d366921458::t_45292bae4551b6 1-26
+README.md
+  s_ae88d366921458::t_58f5e69b230f01 34-38,154-157
+  s_ae88d366921458::t_eacbdf665d456e 165-166
+  s_a12d776bef00c2::t_5ffb8b58d24c72 158
+src/rawmem/opencode.py
+  s_ae88d366921458::t_ef6e84457b72a6 1-39
+src/rawmem/cli.py
+  s_ae88d366921458::t_c4a4eee8a89076 19
+docs/KIMI_CAPTURE.md
+  s_ae88d366921458::t_43207bfb898a49 1-37
+src/rawmem/snapshots.py
+  s_ae88d366921458::t_ef6e84457b72a6 1-33
+extension/options.js
+  s_ae88d366921458::t_f09f7b4c71ac29 7,15
+docs/WINDOWS_TEST_REPORT.md
+  s_ae88d366921458::t_d3587ae0f51337 1-69
+src/rawmem/workbuddy.py
+  s_ae88d366921458::t_a6505dda40762b 1-52
+scripts/smoke_kimi.py
+  s_ae88d366921458::t_692df07e5f207f 53
+  s_ae88d366921458::t_55d26b4919b2ba 1-52,54-78,80-88
+  s_ae88d366921458::t_43207bfb898a49 79
+docs/OPENCODE_CLINE_CAPTURE.md
+  s_ae88d366921458::t_0524fd627aa586 1-45
+scripts/smoke_desktop.py
+  s_ae88d366921458::t_692df07e5f207f 127-140
+  s_ae88d366921458::t_b21c032483423a 10,14,31-34,79
+  s_ae88d366921458::t_0524fd627aa586 65-76,105-110
+  s_ae88d366921458::t_1137e73f7d39d2 5,44-59,86,92-101,111,114-115,120-121
+  s_ae88d366921458::t_87cc87395d92de 1-4,6-9,11-13,15-30,35-43,77-78,80-85,87-91,112-113,116-119,122-126,141-152
+  s_ae88d366921458::t_6e485b87636130 60-64,102-104
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6a624feaa918ba1f813dc617f56610d3fed257a5",
+  "prompts": {},
+  "sessions": {
+    "s_a12d776bef00c2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a08826-40e9-7df0-a8eb-fa62ed017491",
+        "model": "gpt-5.6-sol"
+      },
+      "human_author": "liyuan199289 <liyuan199289@gmail.com>"
+    },
+    "s_ae88d366921458": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a0958a-cd3c-7c11-95fb-d1ba41a560a3",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "liyuan199289 <liyuan199289@gmail.com>"
+    }
+  }
+}
