@@ -12,7 +12,9 @@ class DesktopTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp) / "fictional records"
             cfg = prepare_config(folder, startup=True, port=18000)
-            self.assertEqual(cfg["ledger"], str(folder / "events.jsonl"))
+            # Windows CI may expose TEMP through an 8.3 short-path alias.
+            # prepare_config deliberately stores the resolved absolute path.
+            self.assertEqual(cfg["ledger"], str(folder.resolve() / "events.jsonl"))
             self.assertFalse((folder / "events.jsonl").exists())
             self.assertTrue(cfg["desktop"]["startup"])
             self.assertFalse(cfg["desktop"]["backfill"])
