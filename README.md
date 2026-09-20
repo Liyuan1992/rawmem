@@ -6,6 +6,9 @@
 
 `rawmem` is a tiny local-first evidence ledger for AI and human workflows.
 
+[Current scope and next acceptance](docs/WINDOWS_RECORDER.md#current-stage)
+are maintained separately from installation instructions.
+
 The idea is deliberately small:
 
 > Store now, understand later.

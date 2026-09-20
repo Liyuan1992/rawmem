@@ -132,7 +132,7 @@ def generate_global_git_hook(hook_name: str, *, runner_path: str | Path | None =
             "[ \"$RAWMEM_HOOK_GUARD\" = \"1\" ] && exit 0",
             "RAWMEM_HOOK_GUARD=1",
             "export RAWMEM_HOOK_GUARD",
-            "if [ \"$RAWMEM_DISABLE\" != \"1\" ]; then",
+            "if [ \"$RAWMEM_DISABLE\" != \"1\" ] && [ -z \"$PYTEST_CURRENT_TEST\" ]; then",
             f"  {sh_quote(python_path)} {sh_quote(runner)} git-snapshot"
             f" --source git-hook --tag {sh_quote(hook_name)} </dev/null >/dev/null 2>&1 || true",
             "fi",

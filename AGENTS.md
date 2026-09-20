@@ -2,6 +2,9 @@
 
 This project is a local-first raw evidence ledger for AI and human workflows.
 
+For current scope and next acceptance, start at `docs/WINDOWS_RECORDER.md`;
+dated verification evidence lives in `docs/WINDOWS_TEST_REPORT.md`.
+
 ## Open-Source Generality And Privacy Boundary
 
 - `rawmem` is a public, reusable library. Its core contracts must remain useful

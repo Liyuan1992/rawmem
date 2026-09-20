@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import json
 import os
+import hashlib
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
@@ -268,20 +270,46 @@ class CodexTailer(FileTailer):
             entry["meta"]["cwd"] = payload.get("cwd")
             entry["meta"]["session_id"] = payload.get("id") or payload.get("session_id")
             return None
-        if data.get("type") != "event_msg":
-            return None
-        msg_type = payload.get("type")
-        if msg_type == "user_message":
-            role = "user"
-        elif msg_type == "agent_message":
-            if not self.include_assistant:
+        representation = data.get("type")
+        if representation == "event_msg":
+            role = {"user_message": "user", "agent_message": "assistant"}.get(payload.get("type"))
+            text = payload.get("message")
+        elif representation == "response_item" and payload.get("type") == "message":
+            role = payload.get("role")
+            if payload.get("channel") == "analysis":
                 return None
-            role = "assistant"
+            content = payload.get("content")
+            if not isinstance(content, list):
+                return None
+            text = "\n\n".join(
+                block["text"] for block in content
+                if isinstance(block, dict)
+                and block.get("type") in {"input_text", "output_text", "text"}
+                and isinstance(block.get("text"), str)
+            )
         else:
             return None
-        text = payload.get("message")
+        if role not in {"user", "assistant"} or (role == "assistant" and not self.include_assistant):
+            return None
         if not isinstance(text, str) or not text.strip():
             return None
+        # Some CLI versions emit both representations for one message. Preserve
+        # repeated messages within one representation, including across polls.
+        signature = hashlib.sha256((role + "\0" + text).encode("utf-8")).hexdigest()
+        previous = entry["meta"].get("last_message_representation", {})
+        timestamp = data.get("timestamp")
+        near = bool(timestamp) and timestamp == previous.get("timestamp")
+        if timestamp and previous.get("timestamp") and not near:
+            try:
+                near = abs((datetime.fromisoformat(timestamp.replace("Z", "+00:00")) - datetime.fromisoformat(previous["timestamp"].replace("Z", "+00:00"))).total_seconds()) <= 2
+            except (TypeError, ValueError):
+                pass
+        if previous.get("signature") == signature and previous.get("kind") != representation and near:
+            entry["meta"].pop("last_message_representation", None)
+            return None
+        entry["meta"]["last_message_representation"] = {
+            "signature": signature, "kind": representation, "timestamp": timestamp,
+        }
         truncated = False
         cwd = entry["meta"].get("cwd")
         project = Path(cwd).name if cwd else "unknown"

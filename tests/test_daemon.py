@@ -2,13 +2,15 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 from rawmem.config import default_global_config, deep_merge, load_global_config, write_global_config
 from rawmem.daemon import run_daemon
-from rawmem.ledger import read_events
+from rawmem.ledger import read_events, verify_ledger
 
 
 class ConfigTests(unittest.TestCase):
@@ -126,6 +128,56 @@ class DaemonOnceTests(unittest.TestCase):
         status = json.loads((self.home / "daemon-status.json").read_text(encoding="utf-8"))
         claude = next(task for task in status["tasks"] if task["name"] == "claude-code")
         self.assertEqual(claude["skipped"], 1)
+
+    def test_codex_cli_restart_preserves_checkpoint_and_mirror_dedupe(self) -> None:
+        source = self.home / "synthetic-codex"
+        source.mkdir()
+        rollout = source / "rollout.jsonl"
+        config = self._config(self.home / "unused-claude")
+        config["daemon"]["tailers"]["claude_code"]["enabled"] = False
+        config["daemon"]["tailers"]["codex"].update(enabled=True, root=str(source))
+        (self.home / "config.json").write_text(json.dumps(config), encoding="utf-8")
+
+        def append(record: dict) -> None:
+            with rollout.open("a", encoding="utf-8") as handle:
+                handle.write(json.dumps(record) + "\n")
+
+        def message(role: str, text: str, timestamp: str) -> dict:
+            return {"type": "response_item", "timestamp": timestamp,
+                    "payload": {"type": "message", "role": role,
+                                "content": [{"type": "text", "text": text}]}}
+
+        def restart() -> None:
+            env = dict(os.environ, PYTHONPATH=str(Path(__file__).resolve().parents[1] / "src"))
+            result = subprocess.run(
+                [sys.executable, "-m", "rawmem", "daemon", "--once", "--no-serve"],
+                env=env, capture_output=True, text=True, encoding="utf-8", timeout=30,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+        append({"type": "session_meta", "payload": {
+            "id": "fictional-restart-session", "cwd": str(source)}})
+        append(message("user", "old history stays out", "2026-01-01T00:00:00Z"))
+        restart()
+        ledger = self.home / "events.jsonl"
+        self.assertEqual(read_events(ledger), [])
+        append(message("user", "new question", "2026-01-01T00:00:01Z"))
+        append(message("assistant", "new answer", "2026-01-01T00:00:02Z"))
+        restart()
+        events = read_events(ledger)
+        self.assertEqual([e["raw_text"] for e in events], ["new question", "new answer"])
+        self.assertEqual([e["event_type"] for e in events],
+                         ["agent_user_turn", "agent_assistant_turn"])
+        self.assertTrue(all(e["payload"]["session_id"] == "fictional-restart-session" for e in events))
+        append({"type": "event_msg", "timestamp": "2026-01-01T00:00:02.100Z",
+                "payload": {"type": "agent_message", "message": "new answer"}})
+        restart()
+        self.assertEqual(read_events(ledger), events)
+        append(message("assistant", "new answer", "2026-01-01T00:00:04Z"))
+        restart()
+        self.assertEqual([e["raw_text"] for e in read_events(ledger)],
+                         ["new question", "new answer", "new answer"])
+        self.assertTrue(verify_ledger(ledger).valid)
 
     def test_watch_task_records_changes(self) -> None:
         claude_root = self.home / "claude-projects"

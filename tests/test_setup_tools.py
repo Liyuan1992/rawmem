@@ -41,6 +41,7 @@ class GlobalGitHookTests(unittest.TestCase):
         self.assertIn('exec "$git_dir/hooks/pre-push" "$@"', script)
         self.assertIn("</dev/null", script)  # must not eat pre-push stdin
         self.assertIn("RAWMEM_DISABLE", script)
+        self.assertIn("PYTEST_CURRENT_TEST", script)
         self.assertIn("rawmem_git_hook_runner.py", script)
         # --git-path hooks resolves through core.hooksPath back to this very
         # directory and caused infinite self-exec; it must never come back.
@@ -277,6 +278,18 @@ class GlobalGitHookTests(unittest.TestCase):
                         for event in events
                     )
                 )
+                # Suppress capture under pytest without suppressing the repo's
+                # own lifecycle hook. Exercise the generated shell hook itself.
+                marker.unlink()
+                env = dict(os.environ, PYTEST_CURRENT_TEST="fictional_test (call)")
+                subprocess.run(
+                    ["git", "-C", str(repo), "-c", "user.name=rawmem-test",
+                     "-c", "user.email=rawmem@example.test", "commit",
+                     "--allow-empty", "-m", "synthetic pytest commit"],
+                    check=True, capture_output=True, env=env,
+                )
+                self.assertTrue(marker.exists())
+                self.assertEqual(read_events(rawmem_home / "events.jsonl"), events)
             finally:
                 restore_env("RAWMEM_HOME", old_home)
                 restore_env("GIT_CONFIG_GLOBAL", old_git_config)

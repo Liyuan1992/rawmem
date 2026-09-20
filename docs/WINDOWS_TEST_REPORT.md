@@ -1,10 +1,52 @@
-# Windows recorder preview verification
+# Windows recorder and source verification
+
+## Source reliability baseline: 2026-09-20
+
+Scope: existing capture reliability and an explicit handoff, without adding
+sources, importing historical user data, changing startup configuration or
+publishing a release. This section describes the source revision containing it;
+it does not certify the previously built EXE.
+
+| Check | Result |
+| --- | --- |
+| `python -m unittest discover -s tests` | 111 passed, no skips; project virtual environment, isolated Git configuration and default test home |
+| `node --test tests/browser_capture.test.cjs` | 8 passed |
+| `python scripts/smoke_daemon.py` | Six synthetic events from Codex, Claude Code and Cursor; valid ledger |
+| Temporary-ledger CLI capture, verify and cursor export | Two fictional notes; valid chain; consecutive export batch sizes 1, 1, 0 with original text preserved |
+| `python scripts/open_source_audit.py` | Passed |
+| `git diff --check` | Passed |
+
+The daemon regression starts four separate CLI processes against one synthetic
+Codex source and persisted state: skip existing history, capture new user and
+assistant messages, suppress the legacy mirror after restart, and preserve a
+later repeated assistant message. The final ledger verifies. This exercises
+process restart and incremental capture, not Windows logon or a live third-party
+login. Source-only checks do not establish current downstream consumer intake.
+
+Two diagnostic failures observed during the earlier recovery were reproduced:
+tests for a stopped installation contacted an unrelated running daemon on the
+default port, which correctly rejected their temporary token. Those tests now
+simulate an unreachable endpoint; the separate ephemeral-port HTTP test still
+checks both accepted and rejected credentials against a real server. No production
+authentication behavior was weakened. Full regression passed with the live
+installation left running.
+
+The preexisting pytest Git-hook guard is retained. A real synthetic Git commit
+records evidence normally; a second commit with `PYTEST_CURRENT_TEST` skips the
+capture step while still executing the repository-local hook. This does not
+automatically upgrade already-installed hooks on other machines.
+
+Current scope and remaining acceptance are maintained in
+[the recorder document](WINDOWS_RECORDER.md#current-stage). Private runtime
+metadata and raw command output stay in ignored local verification storage.
+
+## Historical EXE preview verification: 2026-09-13
 
 Verification date: 2026-09-13. This records engineering evidence for the
 unreleased preview, not a claim of compatibility with every external version.
 All generated conversations and stress-test ledgers are synthetic.
 
-## Automated checks
+### Automated checks
 
 | Check | Result |
 | --- | --- |
@@ -29,7 +71,7 @@ synthetic-provider conversations during adapter development. Their generated
 SQLite rows / JSON documents were captured. See the compatibility documents for
 the distinction between these runs and fixture-only source formats.
 
-## Clean Windows Sandbox and real Edge
+### Clean Windows Sandbox and real Edge
 
 The offline Sandbox had no Python or rawmem configuration preinstalled.
 The following actions were exercised through its actual UI:
@@ -50,7 +92,7 @@ the packaged smoke test performs that verification in a separate isolated run.
 The tested page was the local connection page after its credential was removed.
 This does not establish extraction fidelity for every public AI website.
 
-## Remaining release acceptance
+### Remaining preview release acceptance
 
 - Actual Windows logoff/logon has not been exercised with this installed preview.
   Startup command quoting/registration has mocked contract coverage; worker

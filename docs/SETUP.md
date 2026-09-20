@@ -115,6 +115,10 @@ setup. Each hook chains to the repository's own `.git/hooks/<name>` when one
 exists, and repos that set a local `core.hooksPath` (husky etc.) are
 unaffected because local config overrides global.
 
+The rawmem capture step is skipped when `PYTEST_CURRENT_TEST` is present, so
+Git repositories created by pytest do not pollute the user's real evidence
+ledger. Repository-local hooks are still chained and may run normally.
+
 Remove with `rawmem setup --uninstall-global-git-hooks`.
 
 ## Browser Extension

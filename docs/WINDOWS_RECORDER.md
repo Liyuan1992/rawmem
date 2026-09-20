@@ -3,6 +3,37 @@
 rawmem records original text. It does not summarize conversations into memory,
 answer questions, or continuously monitor browser pages.
 
+## Current stage
+
+Updated 2026-09-20. The immediate priority is reliable maintainer use of the
+existing capture path. No additional sources or historical bulk backfill are
+scheduled. The public library remains generic; deployment-specific configuration,
+private ledger observations and conversation handoffs stay outside public files.
+
+- The source reliability baseline includes modern Codex `response_item` messages,
+  persisted legacy/modern mirror suppression, and the pytest Git-hook capture
+  guard. See the [dated checks](WINDOWS_TEST_REPORT.md#source-reliability-baseline-2026-09-20).
+- This is a source baseline. The existing EXE preview was not rebuilt for it.
+  The public v0.7.1 release also predates these changes; its version string does
+  not identify the newer source implementation. No new release was published.
+- The next acceptance is a normal Windows logon with the existing, opted-in
+  capture installation: confirm a fresh heartbeat and process, then compare a
+  new user/assistant exchange with the ledger and a bounded export. An unchanged
+  source must not append another copy when polled again. Verify the ledger chain.
+  Do not force a logoff during ongoing work. Process-restart tests do not prove
+  actual Windows logon startup.
+- After that acceptance, use this project in maintenance mode. Reopen development
+  for observed capture/retrieval failures; preview distribution and additional
+  compatibility work remain deferred.
+
+Maintain this section at a stage delivery, a scope decision or a main-task
+handoff. Replace stale current statements; retain dated checks in the test
+report. Design and storage contracts remain in [ARCHITECTURE.md](ARCHITECTURE.md)
+and [LEDGER_PROTOCOL.md](LEDGER_PROTOCOL.md). A new task must compare this snapshot
+with Git changes, runtime source location and artifact dates before proceeding.
+Use one main task; a temporary acceptance task, if needed, returns its evidence
+here before ending. Do not append progress logs to agent entry rules.
+
 ## First run
 
 1. Open `rawmem.exe`. Python and a terminal are not required.
@@ -91,6 +122,11 @@ References checked for this implementation:
   event receipt. A changed page is a new record.
 - Local adapters use source message IDs or exact file-record locations. The
   same sentence in different messages or conversations is retained.
+- Codex's legacy/modern mirror suppression additionally compares consecutive
+  message candidates with the same role and text within two seconds. This is a
+  compatibility heuristic, not a shared message ID: ambiguous mixed-format
+  repetitions may be conflated, and nonadjacent mirrors may remain duplicated.
+  Same-format repeated messages are retained. It does not rewrite older evidence.
 - OpenClaw JSONL and SQLite use the same provider, conversation and message
   identity, so overlapping migrated records are deduplicated.
 - The generic `payload.record_identity` contract contains `provider`,

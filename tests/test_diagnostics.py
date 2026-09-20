@@ -8,6 +8,8 @@ import threading
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
+from unittest import mock
+from urllib.error import URLError
 
 from rawmem.cli import main
 from rawmem.config import load_global_config, write_global_config
@@ -25,6 +27,14 @@ class DiagnosticsTests(unittest.TestCase):
         self._old_git_config = os.environ.get("GIT_CONFIG_GLOBAL")
         os.environ["RAWMEM_HOME"] = str(self.home)
         os.environ["GIT_CONFIG_GLOBAL"] = str(self.git_config)
+        # A stopped synthetic installation must not probe a real daemon that
+        # happens to occupy the default port on the developer's machine.
+        self._network = mock.patch(
+            "rawmem.diagnostics.request_json",
+            side_effect=URLError("synthetic endpoint is stopped"),
+        )
+        self._network.start()
+        self.addCleanup(self._network.stop)
 
     def tearDown(self) -> None:
         restore_env("RAWMEM_HOME", self._old_home)
@@ -57,6 +67,7 @@ class DiagnosticsTests(unittest.TestCase):
         json.loads(out.getvalue())
 
     def test_token_handshake_passes_against_running_server(self) -> None:
+        self._network.stop()  # This test owns its real, ephemeral-port server.
         self.home.mkdir(parents=True)
         server = create_capture_server(
             host="127.0.0.1",
@@ -87,6 +98,12 @@ class DiagnosticsTests(unittest.TestCase):
             checks = run_diagnostics(timeout=1)
             handshake = next(check for check in checks if check.name == "token handshake")
             self.assertEqual(handshake.status, "PASS")
+            config["daemon"]["serve"]["token"] = "fictional-wrong-token"
+            config_path.write_text(json.dumps(config), encoding="utf-8")
+            checks = run_diagnostics(config_path=config_path, timeout=1)
+            handshake = next(check for check in checks if check.name == "token handshake")
+            self.assertEqual(handshake.status, "FAIL")
+            self.assertEqual(diagnostics_exit_code(checks), 1)
         finally:
             server.shutdown()
             server.server_close()

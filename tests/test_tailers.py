@@ -103,6 +103,40 @@ class ClaudeCodeTailerTests(unittest.TestCase):
 
 
 class CodexTailerTests(unittest.TestCase):
+    def test_response_messages_and_cross_poll_legacy_mirrors(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            rollout = root / "rollout.jsonl"
+            state_path = root / "state.json"
+            def record(role, text, timestamp, **extra):
+                return {"type": "response_item", "timestamp": timestamp,
+                        "payload": {"type": "message", "role": role,
+                                    "content": [{"type": "input_text" if role == "user" else "output_text", "text": text}], **extra}}
+            records = [
+                {"type": "session_meta", "payload": {"id": "fictional-session", "cwd": "C:/Fictional/demo"}},
+                record("system", "do not capture", "2026-01-01T00:00:00Z"),
+                record("assistant", "private reasoning", "2026-01-01T00:00:00Z", channel="analysis"),
+                record("user", "hello", "2026-01-01T00:00:01Z"),
+                record("assistant", "ready", "2026-01-01T00:00:02Z"),
+            ]
+            rollout.write_text("\n".join(map(json.dumps, records)) + "\n", encoding="utf-8")
+            tailer = CodexTailer(root=root, backfill=True)
+            state = TailState(state_path)
+            events = tailer.poll(state)
+            self.assertEqual([e["raw_text"] for e in events], ["hello", "ready"])
+            state.save()
+            with rollout.open("a", encoding="utf-8") as handle:
+                handle.write(json.dumps({"type": "event_msg", "timestamp": "2026-01-01T00:00:02.100Z", "payload": {"type": "agent_message", "message": "ready"}}) + "\n")
+                handle.write(json.dumps(record("assistant", "ready", "2026-01-01T00:00:03Z")) + "\n")
+                handle.write(json.dumps(record("assistant", "ready", "2026-01-01T00:00:04Z")) + "\n")
+            events = tailer.poll(TailState(state_path))
+            self.assertEqual([e["raw_text"] for e in events], ["ready", "ready"])
+
+    def test_response_assistant_respects_capture_setting(self) -> None:
+        tailer = CodexTailer(include_assistant=False)
+        line = json.dumps({"type": "response_item", "payload": {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "fictional reply"}]}})
+        self.assertIsNone(tailer.parse_line(line, {"meta": {}}, Path("fictional.jsonl")))
+
     def test_parses_event_msgs_and_session_meta(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "sessions"
