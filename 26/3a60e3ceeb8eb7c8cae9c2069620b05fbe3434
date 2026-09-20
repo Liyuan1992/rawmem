@@ -1,0 +1,65 @@
+tests/test_tailers.py
+  s_c506846b54a417::t_44fbf709d1d055 106-138
+  s_613fb011324975::t_7fe7c75907e9c2 139
+AGENTS.md
+  s_f584a76114fae2::t_05d5ac9c565430 5-7
+README.md
+  s_f584a76114fae2::t_05d5ac9c565430 9-11
+src/rawmem/tailers.py
+  s_c506846b54a417::t_ad66ced858015a 14-15,273-282,284-289,292-293,296-312
+tests/test_diagnostics.py
+  s_f584a76114fae2::t_ad7d9dd1aeb75e 11-12,30-37,70,101-106
+README.zh-CN.md
+  s_f584a76114fae2::t_05d5ac9c565430 9-10
+tests/test_setup_tools.py
+  s_f584a76114fae2::t_ad7d9dd1aeb75e 44,281-292
+docs/WINDOWS_TEST_REPORT.md
+  s_f584a76114fae2::t_05d5ac9c565430 1-43,49,74,95
+docs/WINDOWS_RECORDER.md
+  s_f584a76114fae2::t_05d5ac9c565430 6-36,125-129
+tests/test_daemon.py
+  s_f584a76114fae2::t_b0b80be8ff35b4 5-6,13,132-180
+  s_f584a76114fae2::t_6e2a816403924b 181
+docs/SETUP.md
+  s_a12d776bef00c2::t_08fcd6cf09be9d 118-121
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "263a60e3ceeb8eb7c8cae9c2069620b05fbe3434",
+  "prompts": {},
+  "sessions": {
+    "s_613fb011324975": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "79365405-8606-497e-92a2-39e46ae16a22",
+        "model": "unknown"
+      },
+      "human_author": "liyuan199289 <liyuan199289@gmail.com>"
+    },
+    "s_a12d776bef00c2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a08826-40e9-7df0-a8eb-fa62ed017491",
+        "model": "gpt-5.6-sol"
+      },
+      "human_author": "liyuan199289 <liyuan199289@gmail.com>"
+    },
+    "s_c506846b54a417": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a0b988-4b59-73a0-b8d6-3b38378ae40f",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "liyuan199289 <liyuan199289@gmail.com>"
+    },
+    "s_f584a76114fae2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a0bf36-44d1-75e0-8fe0-f7a97b671e09",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "liyuan199289 <liyuan199289@gmail.com>"
+    }
+  }
+}
