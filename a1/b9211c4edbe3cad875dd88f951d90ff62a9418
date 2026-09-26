@@ -1,0 +1,32 @@
+tests/test_bounded_ledger.py
+  s_1fc8205d1d9d43::t_069ae2b2abbbac 1-146,164-166
+  s_1fc8205d1d9d43::t_5ba7ca590d9927 147-163
+src/rawmem/verification.py
+  s_1fc8205d1d9d43::t_bacbdab1577e48 115-118,137-140,148-149,161-164,177-179,183-197,201-209,298-299,308-309,333,343-346
+  s_1fc8205d1d9d43::t_8c5a6d0bc31744 211-212
+src/rawmem/ledger.py
+  s_1fc8205d1d9d43::t_4a33bc466bfcd0 544-547,555,559-563
+  s_1fc8205d1d9d43::t_771de09de1b0a9 755-756
+  s_1fc8205d1d9d43::t_bd899e3dcf558f 77-82,96-101,291,309,311-312,318,321-323,325-326,528-530,532-538,552-554,556-558,564-573,575-581,594-595,611-612,624-627,646,658,672-682,698,706-709,720-722,728,731-741,743-744,749-754,757-758,761,769,778,793,818,844-849
+  s_1fc8205d1d9d43::t_d234e9ecfaae5f 343-349,574
+docs/LEDGER_PROTOCOL.md
+  s_1fc8205d1d9d43::t_34d423f523c3b0 87
+  s_1fc8205d1d9d43::t_92f59607cdb0eb 56-86,88-93,115-120
+  s_1fc8205d1d9d43::t_123da472984c0a 121
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a1b9211c4edbe3cad875dd88f951d90ff62a9418",
+  "prompts": {},
+  "sessions": {
+    "s_1fc8205d1d9d43": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a0ddc3-49d4-72f3-96d2-788c17814461",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "liyuan199289 <liyuan199289@gmail.com>"
+    }
+  }
+}
