@@ -1,0 +1,19 @@
+tests/test_source_incidents.py
+  s_e3699da02bbfbd::t_9b5e92121498f7 555-558,584-593
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f6d4ab0eb87b6675a08344f09901a20f55d25c52",
+  "prompts": {},
+  "sessions": {
+    "s_e3699da02bbfbd": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26a51-119d-7470-b8f8-9f6a2226400a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "liyuan199289 <liyuan199289@gmail.com>"
+    }
+  }
+}
