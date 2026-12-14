@@ -552,6 +552,10 @@ class ContextTests(unittest.TestCase):
         _, proof, _ = self.scan()
         proof["records"] = {}
         health._publish(dest / "proof.json", {"data": proof, "checksum": health.fingerprint(health.canonical(proof))})
+        # The same stream records missed heartbeats. Force one so the test
+        # covers both shapes even on hosts with very fast filesystem writes.
+        previous_pulse = time.time() - 60
+        health._publish(dest / "status.json", {"scope": scope[0], "pulse": previous_pulse})
         limit = time.monotonic() + 10
         sent = []
         advances = set()
@@ -577,8 +581,16 @@ class ContextTests(unittest.TestCase):
         self.assertEqual([v[0]["reason"] for v in sent], ["no_receipt", "communication_without_receipt"])
         log = (dest / "notices.ndjson").read_text(encoding="utf-8")
         rows = [json.loads(line) for line in log.splitlines()]
-        self.assertEqual([item["new_position_groups"] for item in rows], [1, 1, 1])
-        self.assertEqual(rows[-1]["reasons"], sent[-1])
+        self.assertEqual(rows[0]["unobserved_since"], previous_pulse)
+        changes = []
+        for item in rows:
+            if "unobserved_since" in item:
+                self.assertEqual(set(item), {"at", "unobserved_since"})
+                self.assertLess(item["unobserved_since"], item["at"])
+            else:
+                changes.append(item)
+        self.assertEqual([item["new_position_groups"] for item in changes], [1, 1, 1])
+        self.assertEqual(changes[-1]["reasons"], sent[-1])
         for file in dest.iterdir():
             for sensitive in (b"unpublished body", b"second gap", b"new cause", self.path.name.encode()):
                 self.assertNotIn(sensitive, file.read_bytes())
