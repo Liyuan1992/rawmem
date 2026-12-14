@@ -1,5 +1,15 @@
 # Windows recorder and source verification
 
+## Asynchronous delivery and monitor follow-up, 2026-12-14
+
+The next Windows source run passed 171 unittest cases. Generated deliveries
+include repeated Unicode text, empty bodies with structured questions,
+ordered or null options, separate permissions and late arrival in another
+turn. The independent check rejected reordered or missing choices with
+unchanged text. Tests also cover redaction, hidden items, tool exclusion,
+malformed options, a new gap during an existing incident on another file,
+and per-task diagnostics without raw error messages.
+
 ## Codex attribution and incident checks, 2026-12-14
 
 Windows source checks used Python 3.12, synthetic fixtures, temporary homes

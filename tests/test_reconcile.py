@@ -360,6 +360,23 @@ class CheckTests(unittest.TestCase):
         (self.home / "daemon-status.json").write_bytes(b"{")
         self.assertEqual(health.heartbeat(scope, now), "recorder_unknown")
 
+    def test_task_alerts_show_each_affected_adapter_and_never_show_raw_errors(self):
+        now = time.time()
+        self.beat(now, now - 420)
+        dest = self.home / "daemon-status.json"
+        stamp = read_json(dest)
+        stamp["tasks"].append(dict(name="claude-code", interval_seconds=10, runs=2,
+                                   last_error="private failure details", last_run_ts=iso(now)))
+        store(dest, stamp)
+        scope = load_scope()
+        scope[2].update({"claude-code": (None, {}), "private-name": (None, {})})
+        issues = []
+        self.assertEqual(health.heartbeat(scope, now, issues), "source_stale")
+        self.assertEqual([(i["source"], i["reason"]) for i in issues], [
+            ("codex", "source_stale"), ("claude-code", "source_error"), ("unsupported", "source_not_running")])
+        self.assertNotIn("private", json.dumps(issues))
+        self.assertIn("codex", health._notice_label(issues, True))
+
     def test_status_read_denial_is_unknown_then_recovers_without_a_restart(self):
         scope = load_scope()
         path = self.home / "daemon-status.json"
@@ -521,7 +538,9 @@ class CheckTests(unittest.TestCase):
         self.beat(time.time(), time.time() - 900)
         signal = threading.Event()
         def notice(causes):
-            self.assertIn({"reason": "source_stale"}, causes)
+            self.assertEqual(causes[0]["reason"], "source_stale")
+            self.assertEqual(causes[0]["source"], "codex")
+            self.assertGreater(causes[0]["age_seconds"], causes[0]["limit_seconds"])
             signal.set()
             self.beat(time.time())
         def stop():
@@ -535,6 +554,7 @@ class CheckTests(unittest.TestCase):
         result = health.status()
         self.assertEqual(result["observer"], "stopped")
         self.assertIn("source_stale", result["last_notice"]["conditions"])
+        self.assertEqual(result["last_notice"]["recorder_issues"][0]["source"], "codex")
         self.assertEqual(self.ledger.read_bytes(), old)
         for path in health.folder().iterdir():
             self.assertNotIn(b"alive", path.read_bytes())

@@ -90,6 +90,9 @@ words. Never sum the flags or call every unmatched position a missing message.
 | `redacted` | The configured privacy transformation reproduces the stored body. The original is not recoverable from that body |
 | `identity_conflict`, `conflicting_claims`, `ownership_unresolved` | Different declarations, inheritance or insufficient evidence. Filename UUIDs are hints. Resolving an alias requires separate evidence |
 | `no_receipt`, `async_without_receipt` | No matching location in the active ledger. Baselines, mirrors, transfers, sealed history and intentional omissions may contribute |
+| `async_payload_mismatch` | Asynchronous delivery, message identifier, question titles or ordered choices differ, even if the rendered body matches |
+| `unknown_delivery` | A delivery mode or visibility declaration needs review. An ordinary completion is never automatically treated as a delivered message |
+| `structured_questions` | Number of asynchronous message positions with questions. Informational, independent of receipt status |
 | `communication_disabled` | Agent messages are outside the grant. No text comparison is attempted |
 | `communication_without_receipt` | No receipt for a recognized communication. The observer's `before_opt_in` counts the subset before a known prospective boundary |
 | `communication_address_mismatch`, `unknown_provenance` | Stored route or message ID differs, or the source gives an unexpected provenance label |
@@ -156,8 +159,12 @@ when the old backlog was part of the baseline.
 `active_issues` and `pending_issues` report source adapter, reason, affected
 groups and position counts. A group may cover multiple positions. A file
 condition may have zero position counts. New positions of an ongoing kind
-are logged locally. A new source/reason combination triggers a popup.
+are logged locally. A new file and reason combination triggers a popup,
+even when the same reason is already active on another file.
 An unchanged open issue does not generate a popup on every poll.
+`recorder_issues` identifies affected adapters. A stale task includes its
+age and the applicable threshold. Unrecognized adapter names are hidden.
+Task error strings are excluded from this output and notices.
 A local Tk popup is best effort in an
 interactive session. The private `reconciliation` directory in the recorder
 home contains `status.json`, a checksummed `proof.json` with file fingerprints,

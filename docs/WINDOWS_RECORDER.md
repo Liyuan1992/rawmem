@@ -143,6 +143,17 @@ redaction rules apply. The setting is independent of `include_assistant`.
 Internal analysis, arbitrary tool output and non-text blocks are excluded.
 Legacy `event_msg.agent_message` still denotes an assistant turn.
 
+An explicitly asynchronous Codex `item_completed` message can be the only
+visible representation of a question or notice. A supported `UserMessage`
+or `AgentMessage` with `delivery=async` uses the existing user or assistant
+permission, independently of the agent communication option. It retains the
+message body and `payload.codex.delivery`. If questions are present,
+`payload.codex.questions` retains ordered titles and choices, including
+repeated options and the distinction between missing, null and empty choices.
+A question without a text block keeps an empty body. No question is inserted
+into the body by the recorder. Ordinary completions still provide comparison
+evidence only. Tool completions and internal reasoning are excluded.
+
 `payload.codex` retains available thread, family, parent and fork declarations.
 The first session header establishes the carrier. An explicitly related parent
 may share the source session ID. Embedded headers within the declared history

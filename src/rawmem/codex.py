@@ -127,14 +127,35 @@ def _witness(meta, payload):
                     witness["conflict"] = True
 
 
-def _body(blocks):
+def _body(blocks, *, completion=False):
     if isinstance(blocks, str):
         return blocks
     if not isinstance(blocks, list):
         return ""
+    allowed = ("input_text", "output_text", "text", "Text") if completion else ("input_text", "output_text", "text")
     return "\n\n".join(b["text"] for b in blocks if isinstance(b, dict)
-                        and b.get("type") in ("input_text", "output_text", "text") and b.get("channel") != "analysis"
+                        and b.get("type") in allowed and b.get("channel") != "analysis"
                         and isinstance(b.get("text"), str))
+
+
+def _questions(item):
+    """Only keep the public prompt and ordered choices. Never copy internal metadata."""
+    rows = item.get("questions")
+    if not isinstance(rows, list):
+        return None
+    visible = []
+    for row in rows:
+        if not isinstance(row, dict) or row.get("channel") == "analysis":
+            continue
+        if not isinstance(row.get("title"), str):
+            continue
+        data = {"title": row["title"]}
+        if "options" in row:
+            choices = row["options"]
+            if choices is None or isinstance(choices, list) and all(isinstance(v, str) for v in choices):
+                data["options"] = choices
+        visible.append(data)
+    return visible
 
 
 def _mirror(meta, role, text, kind, stamp, inherited, message_id):
@@ -189,11 +210,29 @@ def parse(data, meta, path, position, *, include_assistant, include_agent_messag
             meta.pop("witnesses", None)
             meta.pop("last_message_representation", None)
             return None
-        if kind == "event_msg" and action == "item_completed":
-            _witness(meta, q)
+    communication = questions = None
+    item = q
+    asynchronous = kind == "event_msg" and action == "item_completed"
+    if asynchronous:
+        item = q.get("item")
+        if not isinstance(item, dict) or item.get("channel") == "analysis":
             return None
-    communication = None
-    if kind == "response_item" and action == "agent_message":
+        if item.get("delivery") != "async":
+            if not inherited:
+                _witness(meta, q)
+            return None
+        # Only typed, visible messages have a delivery contract. In particular,
+        # a completed tool, reasoning block or command is never a conversation.
+        role = {"usermessage": "user", "agentmessage": "assistant"}.get(str(item.get("type")).lower())
+        if (not role or role == "assistant" and not include_assistant
+                or item.get("phase") not in (None, "commentary", "final_answer")
+                or item.get("recipient") not in (None, "user", "all")):
+            return None
+        text = item.get("text")
+        if not isinstance(text, str):
+            text = _body(item.get("content"), completion=True)
+        questions = _questions(item)
+    elif kind == "response_item" and action == "agent_message":
         if not include_agent_messages or not _collaboration(q):
             return None
         sender, recipient = _identifier(q.get("author")), _identifier(q.get("recipient"))
@@ -210,11 +249,11 @@ def parse(data, meta, path, position, *, include_assistant, include_agent_messag
         return None
     if not communication and (role not in ("user", "assistant") or (role == "assistant" and not include_assistant)):
         return None
-    if not isinstance(text, str) or not text.strip():
+    if not isinstance(text, str) or not (text.strip() or questions):
         return None
     stamp = data.get("timestamp")
-    msg = _identifier(q.get("id")) or _identifier(q.get("message_id")) or _identifier(q.get("messageId"))
-    if not communication and _mirror(meta, role, text, kind, stamp, inherited, msg):
+    msg = _identifier(item.get("id")) or _identifier(item.get("message_id")) or _identifier(item.get("messageId"))
+    if not communication and not asynchronous and _mirror(meta, role, text, kind, stamp, inherited, msg):
         return None
     owner = origin.get("thread_id")
     identity = {k: origin[k] for k in ("thread_id", "source_session_id", "parent_thread_id", "forked_from_id")
@@ -222,6 +261,12 @@ def parse(data, meta, path, position, *, include_assistant, include_agent_messag
     conflict = bool(origin.get("conflict") or meta.get("extra_header"))
     if msg:
         identity["message_id"] = msg
+    if asynchronous:
+        identity["delivery"] = "async"
+        if questions is not None:
+            identity["questions"] = questions
+        if _identifier(q.get("thread_id")):
+            identity["completion_thread_id"] = q["thread_id"]
     if not inherited:
         witness = (meta.get("witnesses") or {}).pop(msg, {})
         if witness.get("thread_id"):
@@ -230,19 +275,30 @@ def parse(data, meta, path, position, *, include_assistant, include_agent_messag
         if witness.get("turn_id") and meta.get("turn"):
             conflict |= witness["turn_id"] != meta["turn"]
         conflict |= bool(witness.get("conflict"))
-        for field in (data, q, *(q.get("content") if isinstance(q.get("content"), list) else [])):
+        blocks = item.get("content")
+        turns = set()
+        for field in (data, q, item, *(blocks if isinstance(blocks, list) else [])):
             if not isinstance(field, dict):
                 continue
             if any(field.get(n) not in (None, msg) for n in ("message_id", "messageId")):
                 conflict = True
-            if meta.get("turn") and any(field.get(n) not in (None, meta["turn"]) for n in ("turn_id", "turnId")):
-                conflict = True
+            for n in ("turn_id", "turnId"):
+                if field.get(n) is not None:
+                    if _identifier(field[n]):
+                        turns.add(field[n])
+                    else:
+                        conflict = True
             for name in ("thread_id", "threadId"):
                 if field.get(name) is not None and field[name] != owner:
                     conflict = True
             for name in ("session_id", "sessionId"):
                 if field.get(name) is not None and field[name] not in (owner, origin.get("source_session_id")):
                     conflict = True
+        # A delivered notification can belong to an earlier turn. Only its
+        # own declarations can establish a contradiction between turn IDs.
+        if not asynchronous and meta.get("turn"):
+            turns.add(meta["turn"])
+        conflict |= len(turns) > 1
     identity.update(inherited=inherited, ownership="inherited" if inherited else
                     "unresolved" if conflict or not owner else "declared")
     session = owner if identity["ownership"] == "declared" else None

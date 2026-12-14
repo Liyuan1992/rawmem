@@ -175,6 +175,7 @@ class Position:
     inherited: bool
     asynchronous: bool
     communication: tuple[str, str, str | None] | None = None
+    delivery: dict | None = None
 
 
 def claims(objects, fields) -> set[str]:
@@ -239,7 +240,7 @@ class Inspector:
     def parse(self, data: dict, number: int) -> Position | None:
         kind = data.get("type")
         family, asynchronous = self.source, False
-        communication = None
+        communication = delivery = None
         if self.source == "codex":
             p = data.get("payload")
             if kind in ("compacted", "token_usage_record", "world_state", "inter_agent_communication_metadata"):
@@ -304,11 +305,46 @@ class Inspector:
                         self.issues["unknown_completion"] += 1
                     return None
                 family, asynchronous = "completion", msg.get("delivery") == "async"
-                if isinstance(msg.get("id"), str) and msg["id"] and number > self.boundary:
+                if msg.get("delivery") not in (None, "sync", "async"):
+                    self.issues["unknown_delivery"] += 1
+                    return None
+                if role == "assistant" and not self.options.get("include_assistant", True):
+                    return None
+                if asynchronous:
+                    if (msg.get("recipient") not in (None, "all", "user")
+                            or msg.get("phase") not in (None, "commentary", "final_answer")):
+                        self.issues["unknown_delivery"] += 1
+                        return None
+                    # The observer compares the original ordered fields separately
+                    # from the rendered body, including absent vs null options.
+                    delivery = {"delivery": "async"}
+                    identifier = msg.get("id") or msg.get("message_id") or msg.get("messageId")
+                    if identifier is not None:
+                        delivery["message_id"] = identifier
+                    prompts = msg.get("questions")
+                    if prompts is not None:
+                        if not isinstance(prompts, list):
+                            raise ValueError("unknown questions")
+                        visible = []
+                        for prompt in prompts:
+                            if not isinstance(prompt, dict):
+                                raise ValueError("unknown question")
+                            if prompt.get("channel") == "analysis":
+                                continue
+                            options = prompt.get("options")
+                            if not isinstance(prompt.get("title"), str) or (
+                                    options is not None and (not isinstance(options, list)
+                                    or any(not isinstance(s, str) for s in options))):
+                                raise ValueError("invalid question or choices")
+                            visible.append({key: prompt[key] for key in ("title", "options") if key in prompt})
+                        delivery["questions"] = visible
+                    if msg.get("text") is not None and msg.get("content"):
+                        self.issues["multiple_text_forms"] += 1
+                elif isinstance(msg.get("id"), str) and msg["id"] and number > self.boundary:
                     self.completed.setdefault(msg["id"], set()).update(claims([p, msg], ("thread_id", "threadId")))
                 content = msg.get("text") if isinstance(msg.get("text"), str) else msg.get("content")
                 if msg.get("questions"):
-                    self.issues["structured_questions"] += 1
+                    self.issues["structured_questions" if asynchronous else "unknown_delivery"] += 1
             else:
                 if not (kind == "event_msg" and action in {"item_started", "token_count", "thread_settings_applied",
                         "thread_goal_updated", "context_compacted", "turn_diff", "user_message_delivered"}
@@ -342,6 +378,9 @@ class Inspector:
         if role == "assistant" and not self.options.get("include_assistant", True):
             return None
         fields = [data, p, msg]
+        questions = delivery and delivery.get("questions")
+        if questions and content is None:
+            content = ""
         if isinstance(content, str):
             body = content
         elif isinstance(content, list):
@@ -360,12 +399,14 @@ class Inspector:
                 fields.append(block)
                 if self.source == "codex" or block["text"].strip():
                     parts.append(block["text"])
-            if not parts:
+            if not parts and not questions:
+                if asynchronous and not content:
+                    self.issues["empty_text"] += 1
                 return None
             body = "\n\n".join(parts)
         else:
             raise ValueError("missing body")
-        if not body.strip():
+        if not body.strip() and not questions:
             self.issues["empty_text"] += 1
             return None
 
@@ -375,7 +416,7 @@ class Inspector:
         if session:
             sessions.add(session)
         turns = claims(fields, ("turn_id", "turnId"))
-        if self.turn is not None:
+        if self.turn is not None and not asynchronous:
             turns.add(self.turn)
         messages = claims(fields, ("message_id", "messageId"))
         if self.source == "codex":
@@ -390,4 +431,4 @@ class Inspector:
             stamp = stamp or data.get("ts") or msg.get("timestamp")
         if stamp is not None and not isinstance(stamp, str):
             raise ValueError("unsupported timestamp")
-        return Position(role, body, family, stamp, session, conflict, inherited, asynchronous, communication)
+        return Position(role, body, family, stamp, session, conflict, inherited, asynchronous, communication, delivery)

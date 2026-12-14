@@ -98,6 +98,7 @@ class Receipt(NamedTuple):
     truncated: bool
     address_digest: str | None
     inherited: bool | None
+    delivery_digest: str | None
 
 
 def signature(file_stat):
@@ -145,12 +146,16 @@ class Book:
             locations[offset] = None
         else:
             routing = payload.get("communication")
-            origin = payload.get("codex")
+            context = payload.get("codex")
+            if not isinstance(context, dict):
+                context = {}
+            delivery = {k: context[k] for k in ("delivery", "message_id", "questions") if k in context}
             locations[offset] = Receipt(event["event_type"], fingerprint(event["raw_text"]),
                                         payload.get("session_id"), payload.get("orig_ts"),
                                         bool(payload.get("redaction")), bool(payload.get("truncated")),
                                         fingerprint(canonical(routing)) if routing else None,
-                                        origin.get("inherited") if isinstance(origin, dict) else None)
+                                        context.get("inherited"),
+                                        fingerprint(canonical(delivery)) if "delivery" in context else None)
 
     def read(self, ledger, anchor=None):
         dirty = set()
@@ -216,14 +221,22 @@ def classify(item: Position, locations: dict, offset: int, policy: CapturePolicy
     expected_kind = "agent_communication" if item.communication else "agent_" + item.role + "_turn"
     if saved.kind != expected_kind or saved.stamp != item.timestamp:
         return "metadata_mismatch"
-    routing_masked = False
+    metadata_masked = False
+    if item.delivery is not None or saved.delivery_digest is not None:
+        expected = item.delivery
+        if saved.redacted and expected is not None:
+            sanitized = policy.apply({"payload": {"codex": expected}}).event
+            expected = sanitized["payload"]["codex"] if sanitized else None
+            metadata_masked = expected != item.delivery
+        if expected is None or saved.delivery_digest != fingerprint(canonical(expected)):
+            return "async_payload_mismatch"
     if item.communication:
         sender, recipient, identifier = item.communication
         routing = dict(sender=sender, recipient=recipient, id=identifier)
         if saved.redacted:
             sanitized = policy.apply({"payload": {"communication": routing}}).event
             redaction = sanitized["payload"]["communication"] if sanitized else None
-            routing_masked = routing != redaction
+            metadata_masked |= routing != redaction
             routing = redaction
         if saved.address_digest != fingerprint(canonical(routing)):
             return "communication_address_mismatch"
@@ -242,7 +255,7 @@ def classify(item: Position, locations: dict, offset: int, policy: CapturePolicy
         return "identity_conflict"
     if not item.session:
         return "ownership_unresolved"
-    return "redacted" if masked or routing_masked else "confirmed"
+    return "redacted" if masked or metadata_masked else "confirmed"
 
 
 def _snapshot_lines(file, suffix, size):

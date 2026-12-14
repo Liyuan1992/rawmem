@@ -87,8 +87,17 @@ def aggregate(proof, issues, positions):
 def explain(previous, proof):
     opened = track_positions(previous, proof)
     new_files = proof["open"].keys() - previous.get("open", {}).keys()
+    # A long-lived historical finding must not mute the same problem on a
+    # different file. Only group positions with an ongoing case in this file.
+    alerts = {}
+    for token, reasons in opened.items():
+        for cause, offsets in reasons.items():
+            old = previous.get("open_positions", {}).get(token, {}).get(cause, ())
+            if not set(old).intersection(proof["open_positions"][token][cause]):
+                _store(alerts, token, cause, offsets)
     report = {
         "opened": aggregate(proof, new_files, opened),
+        "alerts": aggregate(proof, new_files, alerts),
         "active": aggregate(proof, proof["open"], proof["open_positions"]),
         "pending": aggregate(proof, proof["waiting"], proof["waiting_positions"]),
     }

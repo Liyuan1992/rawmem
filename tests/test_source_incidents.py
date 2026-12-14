@@ -39,6 +39,13 @@ def completion(key, owner):
                 item=dict(type="AgentMessage", id=key, text="answer")))
 
 
+def delivered(**fields):
+    item = dict(type="AgentMessage", id="synthetic", delivery="async", phase="final_answer",
+                content=[dict(type="Text", text="message")])
+    item.update(fields)
+    return dict(type="event_msg", payload=dict(type="item_completed", thread_id="branch", item=item))
+
+
 class ContextTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
@@ -575,3 +582,143 @@ class ContextTests(unittest.TestCase):
         for file in dest.iterdir():
             for sensitive in (b"unpublished body", b"second gap", b"new cause", self.path.name.encode()):
                 self.assertNotIn(sensitive, file.read_bytes())
+
+    def test_generated_deliveries_preserve_blocks_choices_and_repeated_occurrences(self):
+        self.opts["include_agent_messages"] = False
+        self.configure()
+        self.add(header("branch"))
+        rng = random.Random(74)
+        expected = {}
+        for n in range(48):
+            title = f"Which one {n}?\n"
+            options = rng.choice([[], None, ["same", "same", " 中文 ", "x\ny"]])
+            questions = [dict(title=title, options=options), {"title": "Free text"}]
+            parts = [rng.choice(["", "same", "☃", "\u2028", "🧵\r\n"]) for _ in range(rng.randrange(1, 4))]
+            where = self.add(delivered(questions=questions, content=[dict(type="Text", text=t) for t in parts]))
+            expected[where] = ("\n\n".join(parts), questions)
+        events = self.poll()
+        self.assertEqual(len(events), len(expected))
+        for event in events:
+            self.assertEqual(event["event_type"], "agent_assistant_turn")
+            payload = event["payload"]
+            text, questions = expected.pop(payload["source_record"]["offset"])
+            self.assertEqual(event["raw_text"], text)
+            self.assertEqual(payload["codex"]["questions"], questions)
+            self.assertNotIn("communication", payload)
+            self.assertEqual(payload["session_id"], "branch")
+            append_capture(self.ledger, event)
+            self.assertTrue(append_capture(self.ledger, event)["_capture_duplicate"])
+        self.assertFalse(expected or self.poll())
+        group, _, _ = self.scan()
+        self.assertEqual(group["positions"], {"confirmed": 48})
+        self.assertNotIn("excess_completions", group["flags"])
+
+    def test_ordinary_completions_tools_and_hidden_messages_are_not_deliveries(self):
+        self.add(header("branch"))
+        self.add(completion("normal", "branch"))
+        self.add(reply("answer", id="normal"))
+        self.add(delivered(channel="analysis"))
+        self.add(delivered(type="Reasoning"))
+        self.add(delivered(type="CommandExecution"))
+        self.add(delivered(phase="internal"))
+        self.add(delivered(delivery="future"))
+        self.add(delivered(recipient="tool"))
+        self.add(delivered(type="agentMessage", content=[dict(type="Text", text="safe"),
+            dict(type="Text", channel="analysis", text="hidden"), dict(type="tool_result", text="hidden")],
+            questions=[dict(title="public", extra="hidden"), dict(title="hidden", channel="analysis")]))
+        events = self.poll()
+        self.assertEqual([event["raw_text"] for event in events], ["answer", "safe"])
+        self.assertNotIn("hidden", json.dumps(events))
+        for evt in events:
+            append_capture(self.ledger, evt)
+        group, _, _ = self.scan()
+        self.assertEqual(group["positions"], {"confirmed": 2, "completion_unresolved": 1})
+        self.assertEqual(group["flags"]["unknown_delivery"], 3)
+
+    def test_assistant_permission_is_independent_of_agent_communications(self):
+        self.opts.update(include_assistant=False)
+        self.configure()
+        self.add(header("branch"))
+        self.add(delivered(questions=[dict(title="skip", options=None)]))
+        self.add(delivered(type="UserMessage", text="user reply", content=None))
+        self.add(mail("separate"))
+        events = self.poll()
+        self.assertEqual([evt["event_type"] for evt in events], ["agent_user_turn", "agent_communication"])
+        for event in events:
+            append_capture(self.ledger, event)
+        group, _, _ = self.scan()
+        self.assertEqual(group["positions"], {"confirmed": 2})
+        self.assertEqual(group["flags"], {})
+
+    def test_independent_inspection_rejects_lost_choice_order_even_when_body_matches(self):
+        self.add(header("branch"))
+        self.add(delivered(questions=[dict(title="select", options=["first", "second"])]))
+        self.add(delivered(questions=[dict(title="free answer")], content=[]))
+        event, other = self.poll()
+        event["payload"]["codex"]["questions"][0]["options"].reverse()
+        other["payload"]["codex"].pop("questions")
+        append_capture(self.ledger, event)
+        append_capture(self.ledger, other)
+        group, _, _ = self.scan()
+        self.assertEqual(group["positions"], {"async_payload_mismatch": 2})
+
+    def test_changed_prompt_with_identical_body_is_not_suppressed(self):
+        self.add(header("branch"))
+        self.add(delivered(questions=[dict(title="old")]))
+        item, = self.poll()
+        append_capture(self.ledger, item)
+        self.path.write_bytes(self.path.read_bytes().replace(b"old", b"new"))
+        self.cursor(0)
+        replacement, = self.poll()
+        self.assertNotEqual(replacement["event_id"], item["event_id"])
+        self.assertFalse(append_capture(self.ledger, replacement).get("_capture_duplicate"))
+        self.assertEqual(self.scan()[0]["positions"], {"duplicate_position": 1})
+
+    def test_asynchronous_turn_can_arrive_late_but_cannot_override_thread_conflict(self):
+        self.add(header("branch"))
+        self.add(dict(type="turn_context", payload=dict(turn_id="present")))
+        good = delivered(text="late", content=None, turn_id="past")
+        good["payload"]["turn_id"] = "past"
+        self.add(good)
+        self.add(delivered(thread_id="elsewhere"))
+        events = self.poll()
+        self.assertEqual([evt["payload"]["session_id"] for evt in events], ["branch", None])
+        for evt in events:
+            append_capture(self.ledger, evt)
+        group, _, _ = self.scan()
+        self.assertEqual(group["positions"], {"confirmed": 1, "identity_conflict": 1})
+
+    def test_question_redaction_preserves_user_scope_and_malformed_choices_remain_visible(self):
+        from rawmem.daemon import build_tasks
+        self.cfg["privacy"]["redaction"]["patterns"] = ["synthetic-mask"]
+        self.configure()
+        self.add(header("branch"))
+        self.add(delivered(questions=[dict(title="Question", options=["synthetic-mask"])]))
+        self.add(delivered(questions=[dict(title="Question", options=[{"tool": "hidden"}])]))
+        task, = build_tasks(self.cfg, ledger=self.ledger, state=TailState(self.state_path), backfill=True)
+        self.assertEqual(task.run().events, 2)
+        for word in (b"synthetic-mask", b"hidden"):
+            self.assertNotIn(word, self.ledger.read_bytes())
+        group, _, _ = self.scan()
+        self.assertEqual(group["positions"], {"redacted": 1})
+        self.assertEqual(group["flags"]["invalid_or_unknown"], 1)
+
+    def test_an_old_open_case_cannot_mute_another_file(self):
+        self.add(header("branch"))
+        self.cursor()
+        _, original, _ = self.scan()
+        self.add(delivered())
+        self.cursor()
+        _, first, _ = self.scan(original)
+        _, ongoing, _ = self.scan(first)
+        self.path = self.root / "new.jsonl"
+        self.add(header("branch"))
+        self.add(delivered())
+        self.cursor()
+        _, again, _ = self.scan(ongoing)
+        _, confirmed, _ = self.scan(again)
+        self.assertEqual(confirmed["incidents"]["alerts"],
+                         [dict(source="codex", reason="async_without_receipt", groups=1, positions=1)])
+        self.assertEqual(confirmed["incidents"]["active"][0]["positions"], 2)
+        _, same, _ = self.scan(confirmed)
+        self.assertFalse(same["incidents"]["alerts"])

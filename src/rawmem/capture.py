@@ -34,6 +34,9 @@ def capture_key(event: dict[str, Any]) -> str | None:
         locator = {"source": event.get("source"), "session": session, "record": record, "kind": event.get("event_type")}
         if event.get("source") == "codex" and event.get("event_type") == "agent_communication":
             locator["communication"] = payload.get("communication")
+        origin = payload.get("codex")
+        if event.get("source") == "codex" and isinstance(origin, dict) and origin.get("delivery") == "async":
+            locator["async"] = [origin.get("message_id"), origin.get("questions")]
     body = {"locator": locator, "text": event.get("raw_text", "")}
     return hashlib.sha256(canonical_json(body).encode("utf-8")).hexdigest()
 

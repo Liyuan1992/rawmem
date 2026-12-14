@@ -13,7 +13,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from .audit_sources import checked, key, plain
+from .audit_sources import FORMATS, checked, key, plain
 from .incidents import explain
 from .ledger import _atomic_write_json, default_home
 from .locking import exclusive_file_lock
@@ -63,7 +63,8 @@ def _publish(path, data):
             time.sleep(0.1 * (2 ** attempt))
 
 
-def heartbeat(scope, now):
+def heartbeat(scope, now, issues=None):
+    """Return a compact health code and optionally collect safe per-task evidence."""
     try:
         data = read_json(default_home() / "daemon-status.json")
         if data["schema"] != "rawmem.daemon_status.v1" or key(data["ledger"]) != key(scope[1]):
@@ -71,19 +72,28 @@ def heartbeat(scope, now):
         if not 0 <= _age(now, _time(data["updated_ts"])) <= 90:
             return "recorder_stale"
         tasks = {r["name"]: r for r in data["tasks"]}
+        findings = []
         for name in scope[2]:
             task = tasks.get(name)
+            details = {"source": name if name in (*FORMATS, "powershell-history", "clipboard") else "unsupported"}
             if task is None:
-                return "source_not_running"
-            age = _age(now, _time(task["last_run_ts"]))
-            delay = task["interval_seconds"]
-            if type(delay) not in (int, float) or not math.isfinite(delay) or delay <= 0:
-                return "invalid_task"
-            if not 0 <= age <= max(90, 3 * delay):
-                return "source_stale"
-            if task["last_error"] or not task["runs"]:
-                return "source_error"
-        return "fresh"
+                details["reason"] = "source_not_running"
+            else:
+                delay = task["interval_seconds"]
+                if type(delay) not in (int, float) or not math.isfinite(delay) or delay <= 0:
+                    details["reason"] = "invalid_task"
+                elif not task["runs"] or task["last_error"]:
+                    details["reason"] = "source_error"
+                else:
+                    age = _age(now, _time(task["last_run_ts"]))
+                    limit = max(90, 3 * delay)
+                    if 0 <= age <= limit:
+                        continue
+                    details.update(reason="source_stale", age_seconds=age, limit_seconds=limit)
+            findings.append(details)
+        if issues is not None:
+            issues.extend(findings)
+        return findings[0]["reason"] if findings else "fresh"
     except (OSError, KeyError, ValueError, AttributeError, TypeError, OverflowError):
         return "recorder_unknown"
 
@@ -101,7 +111,7 @@ def findings(summary):
             if number and name not in ("registered", "plain", "compressed", "read", "repacked"):
                 codes.add(name)
         for name, number in group.get("flags", {}).items():
-            if number and name != "communication_disabled":
+            if number and name not in ("communication_disabled", "structured_questions"):
                 codes.add(name)
         for name, number in group.get("positions", {}).items():
             if number and name != "confirmed":
@@ -116,7 +126,8 @@ def status(now=None):
               "inventory": "unknown", "full_check": "unknown", "findings": []}
     try:
         scope = load_scope()
-        result["recorder"] = heartbeat(scope, now)
+        result["recorder_issues"] = []
+        result["recorder"] = heartbeat(scope, now, result["recorder_issues"])
         data = read_json(folder() / "status.json")
         if data["schema"] != SCHEMA or data["scope"] != scope[0]:
             result["observer"] = "scope_changed"
@@ -176,6 +187,8 @@ def _notice_label(causes, chinese):
         "unreadable": "来源无法读取", "source_changed": "核对时来源发生改写",
         "unknown_record": "未识别记录类型", "invalid_or_unknown": "无法解析来源",
         "async_without_receipt": "异步消息缺回执", "missing_registered": "登记来源消失",
+        "async_payload_mismatch": "异步消息标识、题目或选项不一致",
+        "unknown_delivery": "消息送达方式有变化", "multiple_text_forms": "同一消息有多种正文表示",
         "partial_tail": "来源末行不完整", "ownership_unresolved": "会话归属待核实",
         "unknown_provenance": "通信来源标识有变化", "unknown_block": "未识别正文格式",
         "recorder_stale": "采集器心跳超时", "recorder_unknown": "无法读取采集器状态",
@@ -192,7 +205,9 @@ def _notice_label(causes, chinese):
         reason = item["reason"]
         name = labels.get(reason, reason) if chinese else reason.replace("_", " ")
         if not item.get("groups"):
-            parts.append(name)
+            prefix = f"{item['source']} · " if "source" in item else ""
+            suffix = f" · {item['age_seconds']}s" if "age_seconds" in item else ""
+            parts.append(prefix + name + suffix)
             continue
         count = item["positions"] or item["groups"]
         unit = ("处" if item["positions"] else "组") if chinese else (" positions" if item["positions"] else " groups")
@@ -363,13 +378,18 @@ def _observe(scope, dest, notify, stop):
     last_summary = pulse["summary"]
     last_success = None
     coverage_conditions = last_conditions - {"recorder_stale", "recorder_unknown", "source_stale",
-                                            "source_error", "check_failed", "check_stale"}
+                                            "source_error", "source_not_running", "invalid_task",
+                                            "wrong_recorder", "check_failed", "check_stale"}
     processed = None
     worker.start()
     try:
         while not stop():
             now = time.time()
-            recorder = heartbeat(scope, now)
+            tasks = []
+            recorder = heartbeat(scope, now, tasks)
+            old_tasks = {(t["source"], t["reason"]) for t in old.get("recorder_issues", ())}
+            new_tasks = [t for t in tasks if (t["source"], t["reason"]) not in old_tasks]
+            pulse["recorder_issues"] = tasks
             problems = set()
             try:
                 if min(shutil.disk_usage(p).free for p in (scope[1].parent, dest)) < 256 * 1024 ** 2:
@@ -380,10 +400,12 @@ def _observe(scope, dest, notify, stop):
                 pulse["last_recorder_ok"] = now
             else:
                 problems.add(recorder)
+                problems.update(task["reason"] for task in tasks)
             snapshot = work["latest"]
             opened = 0
             causes = []
             new_causes = set()
+            alerts = []
             if snapshot and snapshot is not processed:
                 summary, opened, incidents = snapshot
                 processed = snapshot
@@ -391,6 +413,7 @@ def _observe(scope, dest, notify, stop):
                 pulse["active_issues"] = incidents["active"]
                 pulse["pending_issues"] = incidents["pending"]
                 causes = incidents["opened"]
+                alerts = incidents["alerts"]
                 new_causes = {(v["source"], v["reason"]) for v in incidents["active"]} - prior
                 pulse["summary"] = summary
                 if summary["full"]:
@@ -430,18 +453,19 @@ def _observe(scope, dest, notify, stop):
                 problems.discard("recorder_unknown")
             pulse["conditions"] = sorted(problems)
             new = problems - last_conditions
-            if new or opened or new_causes or (last_conditions and not problems):
+            if new or opened or new_causes or new_tasks or (last_conditions and not problems):
                 notice = {"at": now, "conditions": sorted(problems), "new_position_groups": opened,
-                          "reasons": causes, "active_issues": pulse["active_issues"],
+                          "reasons": causes, "active_issues": pulse["active_issues"], "recorder_issues": tasks,
                           "prior_good_pulse": old.get("last_recorder_ok")}
                 _append(dest, notice)
                 if problems:
                     pulse["last_notice"] = notice
             _publish(dest / "status.json", pulse)
             old, last_conditions = pulse.copy(), problems
-            if notify and (new or new_causes):
-                general = [{"reason": reason} for reason in sorted(new - {"position_changed"})]
-                _popup(general + (causes or pulse["active_issues"]))
+            if notify and (new or new_causes or new_tasks or alerts):
+                general = new - {"position_changed"} - {t["reason"] for t in tasks}
+                reasons = alerts or (pulse["active_issues"] if new_causes else [])
+                _popup(new_tasks + [{"reason": reason} for reason in sorted(general)] + reasons)
             done.wait(PULSE)
     finally:
         done.set()
