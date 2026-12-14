@@ -237,9 +237,12 @@ def check_observer() -> list[DiagnosticCheck]:
     checks = [DiagnosticCheck("independent observer", "PASS" if ready(report) else "WARN", detail)]
     if "summary" in report:
         findings = report["findings"]
+        active = sum(item["groups"] for item in report.get("active_issues", []))
+        pending = sum(item["groups"] for item in report.get("pending_issues", []))
         checks.append(DiagnosticCheck(
-            "receipt comparison", "WARN" if findings or not ready(report) else "PASS",
-            f"{len(findings)} finding categories in last observation. See rawmem reconcile --status",
+            "receipt comparison", "WARN" if findings or active or pending or not ready(report) else "PASS",
+            f"{active} active and {pending} pending groups, {len(findings)} finding categories. "
+            "See rawmem reconcile --status",
         ))
     return checks
 

@@ -11,6 +11,11 @@ positions with active-ledger receipts and report observer health separately
 from recording. The optional companion does not backfill, modify cursors,
 assign a session or install itself. Private results stay outside public files.
 
+The source recorder separates Codex thread identity from a related family ID,
+marks embedded history and supports optional, separately typed agent messages.
+The observer distinguishes a pending cursor from a persistent receipt gap and
+retains the reasons for notifications.
+
 - The source reliability baseline includes modern Codex `response_item` messages,
   persisted legacy/modern mirror suppression, and the pytest Git-hook capture
   guard. See the [dated checks](WINDOWS_TEST_REPORT.md#source-reliability-baseline-2026-09-20).
@@ -72,7 +77,7 @@ The application does not remove saved evidence.
 
 | Source | Current boundary |
 | --- | --- |
-| Codex | Supported local JSONL user/assistant message events |
+| Codex | Supported local JSONL user/assistant events and separately authorized agent messages |
 | Claude Code | Supported local JSONL user/assistant turns; existing sidechain policy remains |
 | Cursor | Supported local JSONL agent transcripts, not every Cursor storage version |
 | DeepSeek Harness | Supported plain/compressed local sessions; separate from DeepSeek web chat |
@@ -119,6 +124,38 @@ References checked for this implementation:
 - [OpenClaw session storage](https://docs.openclaw.ai/reference/session-management-compaction/store)
 - [OpenClaw SQLite schema](https://github.com/openclaw/openclaw/blob/main/src/state/openclaw-agent-schema.sql)
 
+## Codex threads and agent messages
+
+For a configured Codex tailer, `daemon.tailers.codex.include_agent_messages`
+defaults to `false`. Set it to the JSON boolean `true` only with permission to
+record agent-to-agent messages. Stop the recorder and any pinned observer
+before changing a grant. Preserve state and follow the
+[scope transition](RECONCILIATION.md#prospective-communication-grant) for an
+existing companion. Restart the existing recorder without `--backfill`.
+Do not replace the complete tailer section or reset cursors.
+
+An addressed `response_item` with type `agent_message` produces a separate
+`agent_communication` event. The text is in `raw_text`. The
+`payload.communication` object stores `sender`, `recipient` and the optional
+source `id`. A source address describes the route reported by the producer.
+It does not authenticate an author or prove delivery. The usual privacy and
+redaction rules apply. The setting is independent of `include_assistant`.
+Internal analysis, arbitrary tool output and non-text blocks are excluded.
+Legacy `event_msg.agent_message` still denotes an assistant turn.
+
+`payload.codex` retains available thread, family, parent and fork declarations.
+The first session header establishes the carrier. An explicitly related parent
+may share the source session ID. Embedded headers within the declared history
+cannot take over the carrier. The current reader interprets
+`subagent_history_start_ordinal` as a physical JSONL prefix length including
+the first header. Inherited text remains a distinct occurrence with
+`ownership=inherited` and a null top-level `payload.session_id`. Contradictory
+claims also leave the session unassigned. A matching completion ID can
+contradict an attribution. Similar text and close timestamps cannot establish
+one. Resuming a legacy cursor re-reads the carrier header without emitting
+previously consumed messages. These are producer-specific evidence rules,
+subject to review if the producer changes its format.
+
 ## Dedupe without losing distinct records
 
 - Repeated clicks on the same URL with the same loaded text return the existing
@@ -129,7 +166,9 @@ References checked for this implementation:
   message candidates with the same role and text within two seconds. This is a
   compatibility heuristic, not a shared message ID: ambiguous mixed-format
   repetitions may be conflated, and nonadjacent mirrors may remain duplicated.
-  Same-format repeated messages are retained. It does not rewrite older evidence.
+  Different explicit message IDs and turn boundaries prevent this suppression.
+  Same-format repetitions and separately addressed agent messages at different
+  byte positions are retained. Older evidence is unchanged.
 - OpenClaw JSONL and SQLite use the same provider, conversation and message
   identity, so overlapping migrated records are deduplicated.
 - The generic `payload.record_identity` contract contains `provider`,

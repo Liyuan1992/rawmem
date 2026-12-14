@@ -5,6 +5,7 @@ import json
 import os
 import subprocess
 import tempfile
+import time
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -249,7 +250,16 @@ def _atomic_write_json(path: Path, value: dict[str, Any]) -> None:
             handle.write("\n")
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(temp_path, path)
+        # Sharing violations can outlive a short status/sidecar read on
+        # Windows. Retry the rename of these durable bytes, never the append.
+        for delay in (0.02, 0.05, 0.15, 0.3, None):
+            try:
+                os.replace(temp_path, path)
+                break
+            except PermissionError:
+                if delay is None:
+                    raise
+                time.sleep(delay)
     finally:
         if os.path.exists(temp_path):
             os.unlink(temp_path)

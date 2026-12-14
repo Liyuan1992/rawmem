@@ -126,6 +126,7 @@ def default_global_config() -> dict[str, Any]:
                     "enabled": True,
                     "interval_seconds": 20,
                     "include_assistant": True,
+                    "include_agent_messages": False,
                     "root": None,
                 },
                 "cursor": {

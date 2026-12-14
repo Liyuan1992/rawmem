@@ -520,7 +520,8 @@ class CheckTests(unittest.TestCase):
         scope = load_scope()
         self.beat(time.time(), time.time() - 900)
         signal = threading.Event()
-        def notice():
+        def notice(causes):
+            self.assertIn({"reason": "source_stale"}, causes)
             signal.set()
             self.beat(time.time())
         def stop():

@@ -63,7 +63,7 @@ Run with the same user that owns them.
 
 | Input | Independent comparison |
 | --- | --- |
-| Codex | JSONL under the configured root, including legacy, response and completed-message positions. Analysis is excluded |
+| Codex | JSONL under the configured root, including legacy, response and completed-message positions. Analysis is excluded. Addressed communications require a separate grant |
 | Claude Code | Direct workspace transcripts under the configured projects root. Metadata is excluded |
 | Cursor | JSONL below each project's agent-transcripts directory |
 | Compressed transcripts | Only a sibling `.jsonl.zst`, `.jsonl.zstd` or `.jsonl.gz` whose logical JSONL path is registered in v1 state. No search outside the configured root |
@@ -90,10 +90,38 @@ words. Never sum the flags or call every unmatched position a missing message.
 | `redacted` | The configured privacy transformation reproduces the stored body. The original is not recoverable from that body |
 | `identity_conflict`, `conflicting_claims`, `ownership_unresolved` | Different declarations, inheritance or insufficient evidence. Filename UUIDs are hints. Resolving an alias requires separate evidence |
 | `no_receipt`, `async_without_receipt` | No matching location in the active ledger. Baselines, mirrors, transfers, sealed history and intentional omissions may contribute |
+| `communication_disabled` | Agent messages are outside the grant. No text comparison is attempted |
+| `communication_without_receipt` | No receipt for a recognized communication. The observer's `before_opt_in` counts the subset before a known prospective boundary |
+| `communication_address_mismatch`, `unknown_provenance` | Stored route or message ID differs, or the source gives an unexpected provenance label |
+| `awaiting_cursor` | Subset of unmatched positions for which consumption has yet to be established |
 | `completion_unresolved` | A completed-message position without its own receipt. It can accompany a normal response. Extra completions are separately flagged without pairing them |
 | `behind`, `past_end` | Last complete byte position and recorder cursor differ. Never assume this is safe to rewind |
 | `invalid_or_unknown`, `unknown_record`, `archive_unreadable` | Incomplete evidence. A provider can also change meaning without changing structure |
 | `implicit_not_read`, `no_position_contract` | No content proof for this input |
+
+## Prospective communication grant
+
+An already pinned companion rejects an unapproved scope change. To expand
+only the [Codex communication option](WINDOWS_RECORDER.md#codex-threads-and-agent-messages),
+stop both processes and preserve the old configuration, proof, status and
+launcher. Validate the previous proof envelope and ledger prefix. With the
+new option enabled, `rawmem.reconcile.communication_opt_in(previous)` returns
+a new proof dictionary from the prior envelope's `data`. It checks the old
+scope against the new settings with just this option disabled. It reads the
+committed v1 file cursors, retains the prior ledger anchor and records
+per-file starting offsets. The helper performs no writes.
+
+The local operator must publish a checksummed envelope, update the status
+scope and any launch pin together while stopped, verify them and restart.
+The checksum is `fingerprint(canonical(data))` from `rawmem.reconcile`.
+Retain a rollback copy and refuse unrelated changes. The first full scan
+must still verify the original ledger anchor. Never restore an old ledger
+or rewind the capture state to change a grant.
+
+The boundary governs new alerts only. All pre-grant positions without
+receipts remain visible in the counts. A standalone scan has no prior proof
+and therefore cannot distinguish a historical grant boundary. A source
+rewrite invalidates the old starting offset for that file.
 
 ## Freshness and recovery
 
@@ -113,15 +141,27 @@ seconds. Missing or invalid heartbeats are unknown. A status older than 90
 seconds cannot represent a healthy observer. A silent computer cannot notify
 you while it is off. The next known gap is noted on resumption.
 
-The initial report preserves existing findings. New position problems have
-one more poll to clear before notification. For a lagging cursor, reaching
+The initial report preserves existing findings. The reader takes a cursor
+snapshot before the ledger and checks a bounded source prefix. Concurrent
+appends are accepted only after that prefix matches a second read. A missing
+receipt requires a cursor past the record and observations of the same file
+generation, byte position and reason on two successful checks. Replacing an
+old gap with another of equal size cannot confirm the new one. An unreadable
+source does not close or confirm an existing case. Older aggregate proofs
+require a fresh position check. For a lagging cursor, reaching
 the previous complete byte boundary clears that backlog even if newer bytes
 are already pending. Growth at a stalled cursor starts a new check even
-when the old backlog was part of the baseline. An unchanged open problem does
-not generate a new popup on each poll. A local Tk popup is best effort in an
+when the old backlog was part of the baseline.
+
+`active_issues` and `pending_issues` report source adapter, reason, affected
+groups and position counts. A group may cover multiple positions. A file
+condition may have zero position counts. New positions of an ongoing kind
+are logged locally. A new source/reason combination triggers a popup.
+An unchanged open issue does not generate a popup on every poll.
+A local Tk popup is best effort in an
 interactive session. The private `reconciliation` directory in the recorder
 home contains `status.json`, a checksummed `proof.json` with file fingerprints,
-cursors, inspection boundaries and issue groups, `notices.ndjson` for changes
+cursors, inspection boundaries and problem offsets, `notices.ndjson` for changes
 and gaps, and a single-instance lock. They are sensitive metadata. Local
 checksums protect against accidental damage. They cannot establish trust if
 someone can replace both data and proofs.
@@ -138,6 +178,9 @@ once the companion is stopped. A new folder begins a new observation history.
 
 先看 `rawmem reconcile --status` 中的四个时钟。`fresh` 表示最近有观测，
 仍需查看 `findings`。`conditions` 是当前需处理的情况，`last_notice` 保留最近一次异常，
-`last_observation_gap` 标记检查器未能观测的时间。退出码 2 表示有差异或证据边界。
+`active_issues` 是已复核的异常，`pending_issues` 仍在等待复核。
+`awaiting_cursor` 表示尚不能证明采集器已越过这些位置。`before_opt_in` 是
+启用前没有回执的通信位置数，包含在通信差异总数中。`last_observation_gap`
+标记检查器未能观测的时间。退出码 2 表示有差异或证据边界。
 一条消息的多种表示分别计数，不能把这些数字相加当成漏录总量。定位时可在本机运行
 `rawmem reconcile --details`，输出含私人路径，禁止上传。

@@ -174,6 +174,7 @@ class Position:
     conflict: bool
     inherited: bool
     asynchronous: bool
+    communication: tuple[str, str, str | None] | None = None
 
 
 def claims(objects, fields) -> set[str]:
@@ -197,13 +198,48 @@ class Inspector:
         self.turn = None
         self.boundary = 0
         self.headers: set[str] = set()
+        self.family_ids: set[str] = set()
+        self.header_conflict = False
+        self.completed: dict[str, set[str]] = {}
         if source == "codex" and path.name.lower().startswith("rollout-"):
             self.headers.update(_UUID.findall(path.name))
         self.fallback = path.stem if source == "cursor" else None
 
+    def _header(self, p, number):
+        """Construct independent sets of thread, family and ancestry claims."""
+        if number > 1 and number <= self.boundary:
+            return  # An ancestor's historical declaration is not a change of speaker.
+        if number == 1:
+            boundary = p.get("subagent_history_start_ordinal")
+            if boundary is not None and (type(boundary) is not int or boundary < 0):
+                self.header_conflict = True
+                raise ValueError("invalid boundary")
+            self.boundary = boundary or 0
+        thread = claims([p], ("id", "thread_id"))
+        families = claims([p], ("session_id",))
+        lineage = [p]
+        node = p
+        for name in ("source", "subagent", "thread_spawn"):
+            node = node.get(name) if isinstance(node, dict) else None
+        if isinstance(node, dict):
+            lineage.append(node)
+        parents = claims(lineage, ("parent_thread_id",))
+        ancestors = parents | claims([p], ("forked_from_id",))
+        if not thread and not ancestors:
+            thread.update(families)
+        self.headers.update(thread)
+        if number == 1:
+            self.session = next(iter(thread)) if len(thread) == 1 else None
+            self.family_ids = families & ancestors
+        if (len(thread) != 1 or len(parents) > 1 or thread & ancestors or
+                families - thread - ancestors or self.headers != {self.session}):
+            self.header_conflict = True
+            self.issues["ambiguous_header"] += 1
+
     def parse(self, data: dict, number: int) -> Position | None:
         kind = data.get("type")
         family, asynchronous = self.source, False
+        communication = None
         if self.source == "codex":
             p = data.get("payload")
             if kind in ("compacted", "token_usage_record", "world_state", "inter_agent_communication_metadata"):
@@ -211,30 +247,42 @@ class Inspector:
             if not isinstance(p, dict):
                 raise ValueError("unknown envelope")
             action = p.get("type")
-            if p.get("channel") == "analysis":
+            if p.get("channel") == "analysis" or data.get("channel") == "analysis":
                 return None
-            if kind == "session_meta":
+            if number == self.boundary + 1:
                 self.turn = None
-                ids = claims([p], ("id", "session_id", "thread_id"))
-                self.session = next(iter(ids)) if len(ids) == 1 else None
-                self.headers.update(ids)
-                if number == 1:
-                    self.boundary = p.get("subagent_history_start_ordinal", 0)
-                    if self.boundary is None:
-                        self.boundary = 0
-                    if type(self.boundary) is not int or self.boundary < 0:
-                        self.boundary = 0
-                        raise ValueError("invalid boundary")
-                if not self.session:
-                    self.issues["ambiguous_header"] += 1
+                self.completed.clear()
+            if kind == "session_meta":
+                self._header(p, number)
                 return None
             if kind == "turn_context" or kind == "event_msg" and action in ("task_started", "turn_started"):
                 self.turn = p.get("turn_id") or self.turn
                 return None
             if kind == "event_msg" and action in ("turn_complete", "task_complete", "turn_aborted"):
                 self.turn = None
+                self.completed.clear()
                 return None
-            if kind == "response_item" and action == "message":
+            if kind == "response_item" and action == "agent_message":
+                if not self.options.get("include_agent_messages", False):
+                    self.issues["communication_disabled"] += 1
+                    return None
+                if not claims([p], ("author",)) or not claims([p], ("recipient",)):
+                    raise ValueError("missing communication address")
+                extra = p.get("internal_chat_message_metadata_passthrough")
+                if extra is not None:
+                    evidence = extra.get("content_item_metadata") if isinstance(extra, dict) else False
+                    if evidence is not None:
+                        if not isinstance(evidence, list) or not all(isinstance(v, dict) for v in evidence):
+                            raise ValueError("unknown communication metadata")
+                        sources = [v["provenance"] for v in evidence if v.get("provenance") is not None]
+                        if any(not isinstance(v, dict) or v.get("namespace") != "collaboration" for v in sources):
+                            self.issues["unknown_provenance"] += 1
+                            return None
+                claims([p], ("id",))
+                communication = (p["author"], p["recipient"], p.get("id"))
+                msg, role, family = p, "communication", "communication"
+                content = p.get("content")
+            elif kind == "response_item" and action == "message":
                 if p.get("role") in ("developer", "system", "tool"):
                     return None
                 msg, role, family = p, p.get("role"), "response"
@@ -256,6 +304,8 @@ class Inspector:
                         self.issues["unknown_completion"] += 1
                     return None
                 family, asynchronous = "completion", msg.get("delivery") == "async"
+                if isinstance(msg.get("id"), str) and msg["id"] and number > self.boundary:
+                    self.completed.setdefault(msg["id"], set()).update(claims([p, msg], ("thread_id", "threadId")))
                 content = msg.get("text") if isinstance(msg.get("text"), str) else msg.get("content")
                 if msg.get("questions"):
                     self.issues["structured_questions"] += 1
@@ -287,7 +337,7 @@ class Inspector:
                 raise ValueError("unknown message")
             content = msg.get("content")
 
-        if role not in ("user", "assistant"):
+        if not communication and role not in ("user", "assistant"):
             raise ValueError("unknown role")
         if role == "assistant" and not self.options.get("include_assistant", True):
             return None
@@ -300,7 +350,7 @@ class Inspector:
                 if not isinstance(block, dict):
                     raise ValueError("invalid block")
                 token = block.get("type")
-                if token in _MEDIA:
+                if token in _MEDIA or self.source == "codex" and block.get("channel") == "analysis":
                     continue
                 if token not in _TEXT and not (family == "completion" and token == "Text"):
                     self.issues["unknown_block"] += 1
@@ -319,7 +369,8 @@ class Inspector:
             self.issues["empty_text"] += 1
             return None
 
-        sessions = claims(fields, ("session_id", "sessionId", "thread_id", "threadId")) | self.headers
+        sessions = claims(fields, ("thread_id", "threadId")) | self.headers
+        sessions.update(claims(fields, ("session_id", "sessionId")) - self.family_ids)
         session = self.session if self.source == "codex" else data.get("sessionId") or msg.get("sessionId") or data.get("session_id") or self.fallback
         if session:
             sessions.add(session)
@@ -329,10 +380,14 @@ class Inspector:
         messages = claims(fields, ("message_id", "messageId"))
         if self.source == "codex":
             messages.update(claims([msg], ("id",)))
-        conflict = any(len(group) > 1 for group in (sessions, turns, messages))
+            for identifier in messages:
+                sessions.update(self.completed.get(identifier, ()))
+        inherited = number <= self.boundary
+        conflict = not inherited and (self.header_conflict or
+                    any(len(group) > 1 for group in (sessions, turns, messages)))
         stamp = data.get("timestamp")
         if self.source == "cursor":
             stamp = stamp or data.get("ts") or msg.get("timestamp")
         if stamp is not None and not isinstance(stamp, str):
             raise ValueError("unsupported timestamp")
-        return Position(role, body, family, stamp, session, conflict, number <= self.boundary, asynchronous)
+        return Position(role, body, family, stamp, session, conflict, inherited, asynchronous, communication)

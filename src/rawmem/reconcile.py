@@ -52,7 +52,7 @@ def load_scope():
     }
     sources = {}
     for name, options in config["daemon"]["tailers"].items():
-        for flag in ("enabled", "include_assistant", "include_sidechain"):
+        for flag in ("enabled", "include_assistant", "include_sidechain", "include_agent_messages"):
             if flag in options and type(options[flag]) is not bool:
                 raise ValueError("ambiguous capture option")
         if options.get("enabled") is not True:
@@ -75,8 +75,18 @@ def load_scope():
     if not sources or not ledger.is_absolute():
         raise ValueError("no enabled sources or no absolute ledger")
     local(ledger)
-    scope = [key(ledger), privacy, [(k, key(p) if p else None, opts) for k, (p, opts) in sorted(sources.items())]]
-    return fingerprint(canonical(scope)), ledger, sources, CapturePolicy.from_config(privacy)
+    pin = _scope_digest(ledger, privacy, sources)
+    return pin, ledger, sources, CapturePolicy.from_config(privacy)
+
+
+def _scope_digest(ledger, privacy, sources):
+    # A new disabled option should not invalidate previous explicit grants.
+    def grant(name, opts):
+        if name == "codex" and opts.get("include_agent_messages") is False:
+            return {k: v for k, v in opts.items() if k != "include_agent_messages"}
+        return opts
+    scope = [key(ledger), privacy, [(k, key(p) if p else None, grant(k, opts)) for k, (p, opts) in sorted(sources.items())]]
+    return fingerprint(canonical(scope))
 
 
 class Receipt(NamedTuple):
@@ -86,6 +96,8 @@ class Receipt(NamedTuple):
     stamp: str | None
     redacted: bool
     truncated: bool
+    address_digest: str | None
+    inherited: bool | None
 
 
 def signature(file_stat):
@@ -132,9 +144,13 @@ class Book:
             self.counts["extra_at_offset"] += 1
             locations[offset] = None
         else:
+            routing = payload.get("communication")
+            origin = payload.get("codex")
             locations[offset] = Receipt(event["event_type"], fingerprint(event["raw_text"]),
                                         payload.get("session_id"), payload.get("orig_ts"),
-                                        bool(payload.get("redaction")), bool(payload.get("truncated")))
+                                        bool(payload.get("redaction")), bool(payload.get("truncated")),
+                                        fingerprint(canonical(routing)) if routing else None,
+                                        origin.get("inherited") if isinstance(origin, dict) else None)
 
     def read(self, ledger, anchor=None):
         dirty = set()
@@ -187,6 +203,8 @@ class Inspection:
 
 def classify(item: Position, locations: dict, offset: int, policy: CapturePolicy) -> str:
     if offset not in locations:
+        if item.communication:
+            return "communication_without_receipt"
         if item.asynchronous:
             return "async_without_receipt"
         if item.family == "completion":
@@ -195,8 +213,20 @@ def classify(item: Position, locations: dict, offset: int, policy: CapturePolicy
     saved = locations[offset]
     if not saved:
         return "duplicate_position"
-    if saved.kind != "agent_" + item.role + "_turn" or saved.stamp != item.timestamp:
+    expected_kind = "agent_communication" if item.communication else "agent_" + item.role + "_turn"
+    if saved.kind != expected_kind or saved.stamp != item.timestamp:
         return "metadata_mismatch"
+    routing_masked = False
+    if item.communication:
+        sender, recipient, identifier = item.communication
+        routing = dict(sender=sender, recipient=recipient, id=identifier)
+        if saved.redacted:
+            sanitized = policy.apply({"payload": {"communication": routing}}).event
+            redaction = sanitized["payload"]["communication"] if sanitized else None
+            routing_masked = routing != redaction
+            routing = redaction
+        if saved.address_digest != fingerprint(canonical(routing)):
+            return "communication_address_mismatch"
     if saved.truncated:
         return "truncated"
     masked = saved.body != fingerprint(item.text)
@@ -204,27 +234,75 @@ def classify(item: Position, locations: dict, offset: int, policy: CapturePolicy
         expected = policy.apply({"raw_text": item.text}).event if saved.redacted else None
         if not expected or fingerprint(expected["raw_text"]) != saved.body:
             return "body_mismatch"
-    if item.conflict or item.session != saved.session:
-        return "identity_conflict"
-    if not item.session or item.inherited:
+    if item.inherited:
+        if saved.inherited is False or saved.inherited and saved.session:
+            return "identity_conflict"
         return "ownership_unresolved"
-    return "redacted" if masked else "confirmed"
+    if item.conflict or item.session != saved.session or saved.inherited:
+        return "identity_conflict"
+    if not item.session:
+        return "ownership_unresolved"
+    return "redacted" if masked or routing_masked else "confirmed"
+
+
+def _snapshot_lines(file, suffix, size):
+    if suffix != ".jsonl":
+        yield from lines(file, suffix)
+        return
+    # The live writer can append between reads. Do not outrun the observed end.
+    while size:
+        raw = file.readline(size)
+        if not raw:
+            raise ObservationError("source_changed")
+        yield raw
+        size -= len(raw)
+
+
+def _check_snapshot(file, target, info, packed, digest):
+    now = target.stat()
+    if signature(now) == signature(info):
+        return
+    if packed or signature(info)[:2] != signature(now)[:2] or now.st_size <= info.st_size:
+        raise ObservationError("source_changed")
+    # Only an append to an unchanged prefix may be certified as a valid observation.
+    file.seek(0)
+    compare = hashlib.sha256()
+    remaining = info.st_size
+    while remaining:
+        chunk = file.read(min(2 ** 20, remaining))
+        if not chunk:
+            raise ObservationError("source_changed")
+        compare.update(chunk)
+        remaining -= len(chunk)
+    latest = target.stat()
+    if (compare.digest() != digest or signature(latest)[:2] != signature(info)[:2]
+            or latest.st_size < now.st_size):
+        raise ObservationError("source_changed")
 
 
 def inspect(path, source, options, locations, policy, on_issue=None, prefix_end=None):
     target = checked(path)
     flags, counts = Counter(), Counter()
-    decoder = Inspector(source, path.with_suffix("") if path.suffix.lower() in PACKED else path, options, flags)
+    suffix = path.suffix.lower()
+    decoder = Inspector(source, path.with_suffix("") if suffix in PACKED else path, options, Counter())
     digest, end, number = hashlib.sha256(), 0, 0
-    problems, prefix = {}, None
+    problems, prefix = defaultdict(list), None
     views, completions = Counter(), Counter()
+
+    def report(reason, offset, *, track=True):
+        if track:
+            problems[reason].append(offset)
+        if on_issue:
+            on_issue(path, offset, reason)
+
     with target.open("rb") as file:
         info = os.fstat(file.fileno())
         if not stat.S_ISREG(info.st_mode):
             raise ValueError("not a regular file")
-        for number, raw in enumerate(lines(file, path.suffix.lower()), 1):
+        for number, raw in enumerate(_snapshot_lines(file, suffix, info.st_size), 1):
             if not raw.endswith(b"\n"):
                 flags["partial_tail"] += 1
+                report("partial_tail", end)
                 break
             digest.update(raw)
             offset = end
@@ -233,16 +311,23 @@ def inspect(path, source, options, locations, policy, on_issue=None, prefix_end=
                 prefix = digest.hexdigest()
             if not raw.strip():
                 flags["blank_line"] += 1
+                report("blank_line", offset)
                 continue
+            decoder.issues.clear()
             try:
                 item = decoder.parse(record(raw), number)
-                if item is None:
-                    continue
-                category = classify(item, locations, offset, policy)
+                if item is not None:
+                    category = classify(item, locations, offset, policy)
             except (ValueError, TypeError, AttributeError, OverflowError, RecursionError):
                 flags["invalid_or_unknown"] += 1
-                if on_issue:
-                    on_issue(path, offset, "invalid_or_unknown")
+                report("invalid_or_unknown", offset)
+                continue
+            if decoder.issues:
+                flags.update(decoder.issues)
+                for reason in decoder.issues:
+                    if reason not in {"communication_disabled", "empty_text", "structured_questions"}:
+                        report(reason, offset)
+            if item is None:
                 continue
             counts[category] += 1
             if item.family == "completion" and not item.asynchronous:
@@ -253,22 +338,21 @@ def inspect(path, source, options, locations, policy, on_issue=None, prefix_end=
                 flags["conflicting_claims"] += 1
             if item.inherited:
                 flags["inherited"] += 1
-            if category != "confirmed" or item.conflict:
-                if on_issue:
-                    on_issue(path, offset, category)
-                if category not in ("completion_unresolved", "redacted", "ownership_unresolved"):
-                    problems.setdefault(category, offset)
-                if item.conflict:
-                    problems.setdefault("conflicting_claims", offset)
-        if signature(info) != signature(target.stat()):
-            raise ValueError("source changed during scan")
+            if category != "confirmed":
+                # Flags count evidence, not additional incidents at the same byte.
+                actionable = category not in ("completion_unresolved", "redacted") and not (
+                    category == "ownership_unresolved" and item.inherited)
+                report(category, offset, track=actionable)
+        observed = digest.copy()
+        if flags["partial_tail"]:
+            observed.update(raw)
+        _check_snapshot(file, target, info, suffix in PACKED, observed.digest())
     if decoder.boundary > number:
         flags["impossible_boundary"] += 1
-    # A switch to completion-only messages can otherwise evade the older
-    # recorder entirely. This lower bound does not assert any pairing.
+        report("impossible_boundary", 0)
     if completions - views:
         flags["excess_completions"] += sum((completions - views).values())
-    return Inspection(signature(info), end, digest.hexdigest(), counts, flags, problems, prefix)
+    return Inspection(signature(info), end, digest.hexdigest(), counts, flags, dict(problems), prefix)
 
 
 def read_json(path):
@@ -297,6 +381,29 @@ def file_offsets(source, state):
     return result
 
 
+def communication_opt_in(previous):
+    """Return a derived proof for an explicit, prospective, single-option grant.
+
+    Call with both processes stopped after enabling the option. No files are
+    written. The caller must separately check the envelope and preserve the
+    previous proof. Missing or ambiguous boundaries fail closed.
+    """
+    scope, ledger, sources, _ = load_scope()
+    raw = record(checked(default_home() / "config.json").read_bytes())
+    privacy = deep_merge(default_global_config(), raw)["privacy"]
+    root, options = sources["codex"]
+    if root is None or options.get("include_agent_messages") is not True:
+        raise ValueError("explicit communication grant required")
+    old = dict(sources, codex=(root, dict(options, include_agent_messages=False)))
+    if previous.get("scope") != _scope_digest(ledger, privacy, old) or load_scope()[0] != scope:
+        raise ValueError("unrelated change to authorized scope")
+    state = read_json(default_home() / "tailer-state.json")
+    if state["schema"] != "rawmem.tailer_state.v1":
+        raise ValueError("unknown tail state")
+    starts = {fingerprint("codex\0" + path): end for path, end in file_offsets("codex", state).items()}
+    return dict(previous, scope=scope, communication_starts=starts)
+
+
 def update_counter(groups, name, counts):
     groups.setdefault(name, Counter()).update(counts)
 
@@ -312,6 +419,7 @@ class Reconciler:
             raise ValueError("previous scope does not match")
         self.anchor = (previous or {}).get("ledger")
         self.previous = (previous or {}).get("files", {})
+        self.communication_starts = dict((previous or {}).get("communication_starts", {}))
 
     def scan(self, *, full=True, on_issue=None):
         started = time.time()
@@ -321,22 +429,29 @@ class Reconciler:
         if full:
             self.book = Book()
             self.cache.clear()
-        try:
-            dirty = self.book.read(self.ledger, self.anchor if self.book.end == 0 else None)
-        except Exception:
-            self.book = Book()
-            self.cache.clear()
-            raise
+        # The recorder persists a cursor only after it has appended accepted
+        # events. Reading state first means a newer cursor cannot outrun the
+        # ledger prefix used to judge it.
         try:
             state = read_json(default_home() / "tailer-state.json")
             if state["schema"] != "rawmem.tailer_state.v1":
                 raise ValueError("unknown tail state")
         except (ValueError, OSError, KeyError):
             state = {}
+        try:
+            dirty = self.book.read(self.ledger, self.anchor if self.book.end == 0 else None)
+        except Exception:
+            self.book = Book()
+            self.cache.clear()
+            raise
         current, groups, problems = {}, {}, {}
+        records, descriptions = {}, {}
+        unavailable = set()
 
         def flag(token, reason, value=1):
-            problems[fingerprint(token + ":" + reason)] = value
+            group_key = fingerprint(token + ":" + reason)
+            problems[group_key] = value
+            descriptions[group_key] = [public, reason]
 
         seen = set()
         for source, (root, opts) in self.sources.items():
@@ -376,6 +491,7 @@ class Reconciler:
                     paths.append((path, packed, logical))
                 for path, packed, logical in paths:
                     origin = (source, logical)
+                    replaced = False
                     if origins[logical] > 1:
                         files["multiple_physical_versions"] += 1
                     # Match a repacked file to its previous uncompressed bytes
@@ -383,7 +499,7 @@ class Reconciler:
                     token = fingerprint(source + "\0" + (logical if origins[logical] == 1 else key(path)))
                     prior = self.previous.get(token)
                     files["compressed" if packed else "plain"] += 1
-                    if logical not in offsets:
+                    if logical not in offsets and not files["state_unavailable"]:
                         files["not_registered"] += 1
                         flag(token, "not_registered")
                     seen.add(token)
@@ -400,19 +516,24 @@ class Reconciler:
                             if prior:
                                 if prior["end"] > entry.end:
                                     files["shortened"] += 1
+                                    replaced = True
                                 elif prior["end"] and prior["digest"] != entry.prefix:
                                     change = "same_size_rewrite" if prior["end"] == entry.end else "prefix_rewrite"
                                     files[change] += 1
+                                    replaced = True
                                 if repacked:
                                     files["repacked"] += 1
                                 elif prior["file_id"] != list(entry.stat[:2]):
                                     files["replaced"] += 1
-                    except (OSError, ValueError, EOFError, zlib.error):
+                                    replaced = True
+                    except (OSError, ValueError, EOFError, zlib.error) as exc:
                         self.cache.pop(token, None)
-                        files["unreadable"] += 1
-                        if packed:
+                        issue = "source_changed" if isinstance(exc, ObservationError) else "unreadable"
+                        files[issue] += 1
+                        if packed and issue == "unreadable":
                             files["archive_unreadable"] += 1
-                        flag(token, "unreadable")
+                        flag(token, issue)
+                        unavailable.add(token)
                         if prior:
                             current[token] = prior
                         continue
@@ -428,12 +549,37 @@ class Reconciler:
                                 counts["ambiguous_path"] += entry.counts[kind]
                         flag(token, "multiple_physical_versions")
                     flags.update(entry.flags)
-                    for issue, at in entry.problems.items():
-                        flag(token, issue, [at, entry.counts[issue] + entry.flags[issue]])
-                    for issue, number in entry.flags.items():
-                        if number and issue not in {"inherited", "empty_text", "conflicting_claims"}:
-                            flag(token, issue, number)
-                    current[token] = {"file_id": list(entry.stat[:2]), "end": entry.end, "digest": entry.digest,
+                    # Store exact unresolved positions. A file total cannot tell
+                    # whether the same record is still missing on the next poll.
+                    cursor = offsets.get(logical)
+                    if files["state_unavailable"]:
+                        unavailable.add(token)
+                    if replaced:
+                        self.communication_starts.pop(token, None)
+                    start = self.communication_starts.get(token, 0)
+                    issues = {}
+                    for reason, positions in entry.problems.items():
+                        if reason in {"no_receipt", "async_without_receipt", "communication_without_receipt"}:
+                            if reason == "communication_without_receipt" and start:
+                                recent = [at for at in positions if at >= start]
+                                historical = len(positions) - len(recent)
+                                if historical:
+                                    group["before_opt_in"] = group.get("before_opt_in", 0) + historical
+                                positions = recent
+                            eligible = [at for at in positions if cursor is not None and at < cursor]
+                            pending = len(positions) - len(eligible)
+                            if pending:
+                                group["awaiting_cursor"] = group.get("awaiting_cursor", 0) + pending
+                            positions = eligible
+                        if positions:
+                            issues[reason] = positions
+                    if issues:
+                        records[token] = issues
+                    if entry.flags.get("excess_completions"):
+                        flag(token, "excess_completions", entry.flags["excess_completions"])
+                    generation = (prior or {}).get("generation", 0) + int(replaced)
+                    current[token] = {"generation": generation, "file_id": list(entry.stat[:2]),
+                                      "end": entry.end, "digest": entry.digest,
                                       "cursor": offsets.get(logical), "size": entry.stat[2],
                                       "source": source, "compressed": packed}
                 files["missing_registered"] = len(offsets.keys() - origins)
@@ -441,10 +587,18 @@ class Reconciler:
                     flag(fingerprint(source + "\0" + missing), "missing_registered")
             group.update(inventory=files, positions=counts, flags=flags)
         disappeared = self.previous.keys() - seen
+        # A missing root or an enumeration failure is not evidence that old
+        # holes have disappeared. Preserve the prefix for a later comparison.
+        for token in disappeared:
+            unavailable.add(token)
+            current[token] = self.previous[token]
         self.cache = {name: value for name, value in self.cache.items() if name in seen}
         self.anchor = {"end": self.book.end, "head": self.book.head}
         self.previous = current
-        proof = {"scope": self.scope, "ledger": self.anchor, "files": current, "problems": problems}
+        proof = {"scope": self.scope, "ledger": self.anchor, "files": current, "problems": problems,
+                 "records": records, "unavailable": sorted(unavailable), "descriptions": descriptions}
+        if self.communication_starts:
+            proof["communication_starts"] = dict(self.communication_starts)
         summary = dict(schema="rawmem.reconciliation.v1", started=started, finished=time.time(),
                        full=full, ledger=dict(self.book.counts), sources=groups, disappeared=len(disappeared))
         return summary, proof

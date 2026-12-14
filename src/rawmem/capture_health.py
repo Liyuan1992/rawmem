@@ -14,6 +14,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .audit_sources import checked, key, plain
+from .incidents import explain
 from .ledger import _atomic_write_json, default_home
 from .locking import exclusive_file_lock
 from .reconcile import ObservationError, Reconciler, canonical, fingerprint, load_scope, read_json
@@ -100,7 +101,7 @@ def findings(summary):
             if number and name not in ("registered", "plain", "compressed", "read", "repacked"):
                 codes.add(name)
         for name, number in group.get("flags", {}).items():
-            if number:
+            if number and name != "communication_disabled":
                 codes.add(name)
         for name, number in group.get("positions", {}).items():
             if number and name != "confirmed":
@@ -126,6 +127,8 @@ def status(now=None):
         result["last_notice"] = data.get("last_notice")
         result["last_recorder_ok"] = data.get("last_recorder_ok")
         result["conditions"] = data.get("conditions", [])
+        result["active_issues"] = data.get("active_issues", [])
+        result["pending_issues"] = data.get("pending_issues", [])
         result["last_observation_gap"] = data.get("last_observation_gap")
         if data.get("last_error"):
             result["last_error"] = data["last_error"]
@@ -164,7 +167,40 @@ def _prepare(scope):
     return dest
 
 
-def _popup():
+def _notice_label(causes, chinese):
+    labels = {
+        "identity_conflict": "会话归属不一致", "ambiguous_header": "会话声明有冲突",
+        "no_receipt": "已越过的记录缺回执", "communication_without_receipt": "代理通信缺回执",
+        "communication_address_mismatch": "通信收发方不一致", "body_mismatch": "原文不一致",
+        "metadata_mismatch": "记录属性不一致", "behind": "采集游标持续落后",
+        "unreadable": "来源无法读取", "source_changed": "核对时来源发生改写",
+        "unknown_record": "未识别记录类型", "invalid_or_unknown": "无法解析来源",
+        "async_without_receipt": "异步消息缺回执", "missing_registered": "登记来源消失",
+        "partial_tail": "来源末行不完整", "ownership_unresolved": "会话归属待核实",
+        "unknown_provenance": "通信来源标识有变化", "unknown_block": "未识别正文格式",
+        "recorder_stale": "采集器心跳超时", "recorder_unknown": "无法读取采集器状态",
+        "source_stale": "采集任务超时", "source_error": "采集任务报错",
+        "source_not_running": "采集任务未运行", "check_failed": "独立核对失败",
+        "check_stale": "独立核对超时", "state_unavailable": "采集游标无法读取",
+        "storage_low": "可用磁盘空间不足", "storage_unknown": "无法核实可用磁盘空间",
+        "disappeared": "曾核对的来源消失", "same_size_rewrite": "来源内容有改写",
+        "prefix_rewrite": "来源的既有内容有变更", "shortened": "来源缩短",
+        "replaced": "来源被替换", "not_registered": "来源尚未登记",
+    }
+    parts = []
+    for item in causes[:3]:
+        reason = item["reason"]
+        name = labels.get(reason, reason) if chinese else reason.replace("_", " ")
+        if not item.get("groups"):
+            parts.append(name)
+            continue
+        count = item["positions"] or item["groups"]
+        unit = ("处" if item["positions"] else "组") if chinese else (" positions" if item["positions"] else " groups")
+        parts.append(f"{item['source']} · {name} · {count}{unit}")
+    return "\n".join(parts)
+
+
+def _popup(causes=()):
     """Local, non-modal, self-closing notice. No source data or paths."""
     try:
         import tkinter as tk
@@ -173,7 +209,10 @@ def _popup():
         app.overrideredirect(True)
         app.attributes("-topmost", True)
         language = (locale.getlocale()[0] or "").lower()
-        title = "rawmem · 采集核对有新异常" if language.startswith(("zh", "chinese")) else "rawmem · Check recording"
+        chinese = language.startswith(("zh", "chinese"))
+        title = "rawmem · 采集核对有新异常" if chinese else "rawmem · Check recording"
+        if causes:
+            title += "\n" + _notice_label(causes, chinese)
         label = tk.Label(app, text=title + "\nrawmem reconcile --status",
                          justify="left", bg="#103d40", fg="#ffffff", font=("Microsoft YaHei UI", 11),
                          padx=20, pady=16)
@@ -225,6 +264,7 @@ def changes(previous, proof):
     open_issues = previous.get("open", {})
     proof["waiting"], proof["open"] = {}, {}
     if not previous:
+        explain(previous, proof)
         return 0
     # A "behind" value is a byte cursor, not a count of missing receipts.
     # Use the preceding file boundaries already stored in the last proof.
@@ -260,7 +300,7 @@ def changes(previous, proof):
                 opened += 1
         elif worsened(value, before.get(token)):
             proof["waiting"][token] = before.get(token)
-    return opened
+    return opened + explain(previous, proof)
 
 
 def _worker(scope, dest, previous, state, done):
@@ -281,7 +321,7 @@ def _worker(scope, dest, previous, state, done):
                 _publish(dest / "proof.json", {"data": proof, "checksum": fingerprint(canonical(proof))})
             if full:
                 full_at = time.monotonic() + SCRUB
-            state["latest"] = (summary, opened, len(proof["open"]))
+            state["latest"] = (summary, opened, proof["incidents"])
             previous = proof
             state["error"] = None
         except Exception as exc:
@@ -316,12 +356,14 @@ def _observe(scope, dest, notify, stop):
     first = time.time()
     pulse = dict(schema=SCHEMA, scope=scope[0], pid=os.getpid(), started=first, phase="starting",
                  last_recorder_ok=old.get("last_recorder_ok"), last_notice=old.get("last_notice"),
+                 active_issues=old.get("active_issues", []), pending_issues=old.get("pending_issues", []),
                  last_observation_gap=old.get("last_observation_gap"),
                  last_full=old.get("last_full"), summary=old.get("summary"))
     last_conditions = set(old.get("conditions", ()))
     last_summary = pulse["summary"]
     last_success = None
-    coverage_conditions = set()
+    coverage_conditions = last_conditions - {"recorder_stale", "recorder_unknown", "source_stale",
+                                            "source_error", "check_failed", "check_stale"}
     processed = None
     worker.start()
     try:
@@ -340,9 +382,16 @@ def _observe(scope, dest, notify, stop):
                 problems.add(recorder)
             snapshot = work["latest"]
             opened = 0
+            causes = []
+            new_causes = set()
             if snapshot and snapshot is not processed:
-                summary, opened, unresolved = snapshot
+                summary, opened, incidents = snapshot
                 processed = snapshot
+                prior = {(v["source"], v["reason"]) for v in pulse["active_issues"]}
+                pulse["active_issues"] = incidents["active"]
+                pulse["pending_issues"] = incidents["pending"]
+                causes = incidents["opened"]
+                new_causes = {(v["source"], v["reason"]) for v in incidents["active"]} - prior
                 pulse["summary"] = summary
                 if summary["full"]:
                     pulse["last_full"] = summary["finished"]
@@ -351,7 +400,7 @@ def _observe(scope, dest, notify, stop):
                     "shortened", "replaced", "same_size_rewrite", "prefix_rewrite", "disappeared",
                     "entry_unreadable", "missing_or_unreadable",
                 }
-                if unresolved:
+                if incidents["active"]:
                     coverage_conditions.add("position_changed")
                 if last_summary:
                     problems.update((set(findings(summary)) - set(findings(last_summary))) &
@@ -381,16 +430,18 @@ def _observe(scope, dest, notify, stop):
                 problems.discard("recorder_unknown")
             pulse["conditions"] = sorted(problems)
             new = problems - last_conditions
-            if new or opened or (last_conditions and not problems):
+            if new or opened or new_causes or (last_conditions and not problems):
                 notice = {"at": now, "conditions": sorted(problems), "new_position_groups": opened,
+                          "reasons": causes, "active_issues": pulse["active_issues"],
                           "prior_good_pulse": old.get("last_recorder_ok")}
                 _append(dest, notice)
                 if problems:
                     pulse["last_notice"] = notice
             _publish(dest / "status.json", pulse)
             old, last_conditions = pulse.copy(), problems
-            if notify and (new or opened):
-                _popup()
+            if notify and (new or new_causes):
+                general = [{"reason": reason} for reason in sorted(new - {"position_changed"})]
+                _popup(general + (causes or pulse["active_issues"]))
             done.wait(PULSE)
     finally:
         done.set()

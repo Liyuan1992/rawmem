@@ -11,11 +11,11 @@ from __future__ import annotations
 
 import json
 import os
-import hashlib
-from datetime import datetime
+import time
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
+from . import codex
 from .ledger import _atomic_write_json, build_event, summarize
 
 STATE_SCHEMA = "rawmem.tailer_state.v1"
@@ -28,13 +28,34 @@ class TailState:
     def __init__(self, path: str | Path) -> None:
         self.path = Path(path)
         self.data: dict[str, Any] = {"schema": STATE_SCHEMA, "tailers": {}}
-        if self.path.exists():
+        for delay in (0.02, 0.05, 0.15, None):
             try:
                 loaded = json.loads(self.path.read_text(encoding="utf-8"))
-                if isinstance(loaded, dict) and isinstance(loaded.get("tailers"), dict):
-                    self.data = loaded
-            except (OSError, json.JSONDecodeError):
-                pass
+            except FileNotFoundError:
+                if delay == 0.02:
+                    break
+                raise
+            except (PermissionError, json.JSONDecodeError):
+                if delay is None:
+                    raise
+                time.sleep(delay)
+                continue
+            if (not isinstance(loaded, dict) or loaded.get("schema") != STATE_SCHEMA
+                    or not isinstance(loaded.get("tailers"), dict)):
+                raise ValueError("invalid tail state; refusing to start a new baseline")
+            for name, tracker in loaded["tailers"].items():
+                if (not isinstance(tracker, dict) or type(tracker.get("initialized")) is not bool
+                        or not isinstance(tracker.get("files"), dict)):
+                    raise ValueError("invalid tailer checkpoint")
+                # Snapshot and database adapters have non-byte checkpoints.
+                if name not in {"codex", "claude-code", "cursor", "powershell-history", "deepseek-harness", "openclaw"}:
+                    continue
+                for item in tracker["files"].values():
+                    if (not isinstance(item, dict) or type(item.get("offset")) is not int or item["offset"] < 0
+                            or not isinstance(item.get("meta", {}), dict)):
+                        raise ValueError("invalid file checkpoint")
+            self.data = loaded
+            break
 
     def tailer(self, name: str) -> dict[str, Any]:
         tailers = self.data.setdefault("tailers", {})
@@ -48,7 +69,8 @@ class TailState:
         _atomic_write_json(self.path, self.data)
 
 
-def read_new_lines(path: Path, entry: dict[str, Any], *, max_bytes: int = MAX_READ_BYTES) -> list[str]:
+def read_new_lines(path: Path, entry: dict[str, Any], *, max_bytes: int = MAX_READ_BYTES,
+                   prepare=None) -> list[str]:
     """Return complete new lines since the stored offset, advancing it."""
     try:
         size = path.stat().st_size
@@ -62,6 +84,8 @@ def read_new_lines(path: Path, entry: dict[str, Any], *, max_bytes: int = MAX_RE
         return []
     try:
         with path.open("rb") as handle:
+            if prepare is not None:
+                prepare(handle, entry.setdefault("meta", {}))
             handle.seek(offset)
             chunk = handle.read(max_bytes)
             # A batch budget must never split a source record. Read through
@@ -103,6 +127,11 @@ class FileTailer:
     def parse_line(self, line: str, entry: dict[str, Any], path: Path) -> dict[str, Any] | None:
         raise NotImplementedError
 
+    prepare_batch = None
+
+    def parse_at(self, line, entry, path, position):
+        return self.parse_line(line, entry, path)
+
     def register_file(self, path: Path, entry: dict[str, Any]) -> None:
         """Hook for one-time metadata extraction when a file is first seen."""
 
@@ -124,11 +153,11 @@ class FileTailer:
                     except OSError:
                         pass
                     continue
-            lines = read_new_lines(path, entry)
+            lines = read_new_lines(path, entry, prepare=self.prepare_batch)
             positions = entry.pop("_line_offsets", [])
             for line, position in zip(lines, positions):
                 try:
-                    event = self.parse_line(line, entry, path)
+                    event = self.parse_at(line, entry, path, position)
                 except (ValueError, KeyError, TypeError):
                     event = None
                 if event is not None:
@@ -225,7 +254,7 @@ class ClaudeCodeTailer(FileTailer):
 
 
 class CodexTailer(FileTailer):
-    """Tail Codex CLI/Desktop session rollouts under ~/.codex/sessions."""
+    """Tail Codex transcripts; collaboration is an independent opt-in."""
 
     name = "codex"
 
@@ -234,100 +263,31 @@ class CodexTailer(FileTailer):
         *,
         root: str | Path | None = None,
         include_assistant: bool = True,
+        include_agent_messages: bool = False,
         max_chars: int | None = None,
         backfill: bool = False,
     ) -> None:
         super().__init__(backfill=backfill)
+        if type(include_agent_messages) is not bool:
+            raise ValueError("include_agent_messages must be a boolean")
         self.root = Path(root) if root else Path.home() / ".codex" / "sessions"
         self.include_assistant = include_assistant
-        # Legacy max_chars is accepted for compatibility, never used to cut evidence.
+        self.include_agent_messages = include_agent_messages
 
     def discover(self) -> Iterable[Path]:
-        if not self.root.is_dir():
-            return []
-        return sorted(self.root.rglob("*.jsonl"))
+        return sorted(self.root.rglob("*.jsonl")) if self.root.is_dir() else []
 
-    def register_file(self, path: Path, entry: dict[str, Any]) -> None:
-        # The first line is session_meta with cwd; grab it even when the
-        # baseline skips historical content so later turns get a project.
-        try:
-            with path.open("rb") as handle:
-                first = handle.readline()
-            data = json.loads(first.decode("utf-8", errors="replace"))
-        except (OSError, json.JSONDecodeError, ValueError):
-            return
-        if isinstance(data, dict) and data.get("type") == "session_meta":
-            payload = data.get("payload") or {}
-            entry["meta"]["cwd"] = payload.get("cwd")
-            entry["meta"]["session_id"] = payload.get("id") or payload.get("session_id")
+    # Reuse the exact file handle at the current cursor. A legacy cursor
+    # may hold only the last embedded parent's metadata.
+    prepare_batch = staticmethod(codex.prime)
 
-    def parse_line(self, line: str, entry: dict[str, Any], path: Path) -> dict[str, Any] | None:
-        data = json.loads(line)
-        if not isinstance(data, dict):
-            return None
-        payload = data.get("payload") or {}
-        if data.get("type") == "session_meta":
-            entry["meta"]["cwd"] = payload.get("cwd")
-            entry["meta"]["session_id"] = payload.get("id") or payload.get("session_id")
-            return None
-        representation = data.get("type")
-        if representation == "event_msg":
-            role = {"user_message": "user", "agent_message": "assistant"}.get(payload.get("type"))
-            text = payload.get("message")
-        elif representation == "response_item" and payload.get("type") == "message":
-            role = payload.get("role")
-            if payload.get("channel") == "analysis":
-                return None
-            content = payload.get("content")
-            if not isinstance(content, list):
-                return None
-            text = "\n\n".join(
-                block["text"] for block in content
-                if isinstance(block, dict)
-                and block.get("type") in {"input_text", "output_text", "text"}
-                and isinstance(block.get("text"), str)
-            )
-        else:
-            return None
-        if role not in {"user", "assistant"} or (role == "assistant" and not self.include_assistant):
-            return None
-        if not isinstance(text, str) or not text.strip():
-            return None
-        # Some CLI versions emit both representations for one message. Preserve
-        # repeated messages within one representation, including across polls.
-        signature = hashlib.sha256((role + "\0" + text).encode("utf-8")).hexdigest()
-        previous = entry["meta"].get("last_message_representation", {})
-        timestamp = data.get("timestamp")
-        near = bool(timestamp) and timestamp == previous.get("timestamp")
-        if timestamp and previous.get("timestamp") and not near:
-            try:
-                near = abs((datetime.fromisoformat(timestamp.replace("Z", "+00:00")) - datetime.fromisoformat(previous["timestamp"].replace("Z", "+00:00"))).total_seconds()) <= 2
-            except (TypeError, ValueError):
-                pass
-        if previous.get("signature") == signature and previous.get("kind") != representation and near:
-            entry["meta"].pop("last_message_representation", None)
-            return None
-        entry["meta"]["last_message_representation"] = {
-            "signature": signature, "kind": representation, "timestamp": timestamp,
-        }
-        truncated = False
-        cwd = entry["meta"].get("cwd")
-        project = Path(cwd).name if cwd else "unknown"
-        return build_event(
-            source="codex",
-            event_type=f"agent_{role}_turn",
-            project=project,
-            cwd=cwd or Path.home(),
-            summary=summarize(text),
-            raw_text=text,
-            tags=["agent", "codex"],
-            payload={
-                "session_id": entry["meta"].get("session_id"),
-                "orig_ts": data.get("timestamp"),
-                "transcript": str(path),
-                "truncated": truncated,
-            },
-        )
+    def parse_line(self, line, entry, path, *, position=0):
+        return codex.parse(line, entry["meta"], path, position,
+                           include_assistant=self.include_assistant,
+                           include_agent_messages=self.include_agent_messages)
+
+    def parse_at(self, line, entry, path, position):
+        return self.parse_line(line, entry, path, position=position)
 
 
 class CursorTailer(FileTailer):
@@ -788,6 +748,7 @@ def build_tailers_from_config(
             CodexTailer(
                 root=codex_cfg.get("root"),
                 include_assistant=codex_cfg.get("include_assistant", True),
+                include_agent_messages=codex_cfg.get("include_agent_messages", False),
                 backfill=backfill,
             )
         )

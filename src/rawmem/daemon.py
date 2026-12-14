@@ -22,7 +22,7 @@ from typing import Any, Callable, TextIO
 from .clipboard import ClipboardTailer
 from .capture import append_capture as append_event
 from .config import load_global_config, new_capture_token
-from .ledger import build_event, default_home, resolve_ledger_path, utc_now_iso
+from .ledger import _atomic_write_json, build_event, default_home, resolve_ledger_path, utc_now_iso
 from .privacy import CapturePolicy
 from .tailers import TailState, build_tailers_from_config
 from .watcher import watch_once
@@ -212,9 +212,7 @@ def write_status(
             for task in tasks
         ],
     }
-    target = status_path()
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    _atomic_write_json(status_path(), data)
 
 
 def open_log(log_file: str | Path | None) -> TextIO:

@@ -1,5 +1,27 @@
 # Windows recorder and source verification
 
+## Codex attribution and incident checks, 2026-12-14
+
+Windows source checks used Python 3.12, synthetic fixtures, temporary homes
+and isolated Git configuration. The recorder and independent reader were
+checked against expected roles, text, source positions and routes.
+
+| Check | Observed |
+| --- | --- |
+| Python unittest discovery | 162 passed, including 24 new regression and generated cases |
+| Additional privacy and benchmark functions | 4 passed |
+| Browser fixtures | 8 passed |
+| Controlled recorder | Six synthetic events, all verified |
+| Thread attribution | Branched histories across polls, sibling threads, conflicting declarations, completion evidence and legacy cursor resumption |
+| Communication scope | Off by default, explicit prospective grant, routed events, redaction, contradictory provenance and analysis exclusion |
+| Persistent incidents | Moving gaps, delayed cursors and receipts, rewrites, disappearance, temporary read denial and observer restart |
+| Checkpoint failures | Transient and persistent rename denial, unchanged prior state and retry without duplicate events |
+
+The notification test intercepted the popup, checked its reasons against
+the private notice stream and verified that neither contained fixture text
+or filenames. These tests cannot prove future upstream semantics, actual
+Windows login behavior or the delivery of a particular graphical notice.
+
 ## Independent v1 receipt checks, 2026-12-14
 
 Source installation on Windows with Python 3.12, local Zstandard support and

@@ -192,7 +192,7 @@ only the loaded document on an explicit click; it does not fetch hidden history.
 | Surface | How | What lands in the ledger |
 | --- | --- | --- |
 | Claude Code sessions | daemon tailer (zero friction) | user/assistant turns, project, session, branch |
-| Codex sessions | daemon tailer (zero friction) | user/assistant turns, project, session |
+| Codex sessions | daemon tailer | user/assistant turns, project and thread. [Agent-to-agent messages](docs/WINDOWS_RECORDER.md#codex-threads-and-agent-messages) require a separate opt-in |
 | Cursor agent transcripts | daemon tailer (zero friction) | user/assistant turns, workspace, session |
 | DeepSeek Harness sessions | opt-in daemon tailer (zero friction after setup) | direct user/model turns; tool name/id/status metadata only |
 | WorkBuddy local history | opt-in daemon tailer (desktop setup enables it) | 5.1-style JSONL message text and source identity |
