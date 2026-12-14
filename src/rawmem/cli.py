@@ -130,6 +130,7 @@ def build_parser() -> argparse.ArgumentParser:
     add_uninstall_parser(sub)
     add_config_parser(sub)
     add_doctor_parser(sub)
+    add_reconcile_parser(sub)
     add_capture_parser(sub)
     add_ingest_parser(sub)
     add_clip_parser(sub)
@@ -349,6 +350,22 @@ def add_doctor_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) 
         help="Maximum healthy daemon status age in seconds.",
     )
     parser.set_defaults(func=cmd_doctor)
+
+
+def add_reconcile_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    parser = sub.add_parser("reconcile", help="Compare enabled local sources with v1 receipts, read-only.")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--status", action="store_true", help="Read independent observer health and counts.")
+    mode.add_argument("--watch", action="store_true", help="Run the local observer until interrupted.")
+    mode.add_argument("--details", action="store_true", help="Include private paths and offsets in a one-off scan.")
+    parser.add_argument("--notify", action="store_true", help="With --watch, show local notifications.")
+    parser.set_defaults(func=cmd_reconcile)
+
+
+def cmd_reconcile(args: argparse.Namespace) -> int:
+    from .capture_health import command
+
+    return command(args)
 
 
 def add_capture_parser(

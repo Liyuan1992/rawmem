@@ -9,6 +9,12 @@
 [Current scope and next acceptance](docs/WINDOWS_RECORDER.md#current-stage)
 are maintained separately from installation instructions.
 
+For a source-to-ledger check on an existing v1 installation, see
+[Independent receipt checks](docs/RECONCILIATION.md). Run
+`rawmem reconcile` once or explicitly start `rawmem reconcile --watch`.
+These commands are available from this source tree. A recorder heartbeat
+alone does not establish which messages reached the ledger.
+
 The idea is deliberately small:
 
 > Store now, understand later.

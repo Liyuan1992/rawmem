@@ -82,6 +82,7 @@ def run_diagnostics(
 
     checks.append(check_daemon_status(status_max_age=status_max_age))
     checks.append(check_source_coverage())
+    checks.extend(check_observer())
     checks.append(check_cursor_protocol(ledger) if ledger_ready.status != "FAIL" else DiagnosticCheck(
         "cursor protocol", "FAIL", "ledger is not writable"
     ))
@@ -216,9 +217,31 @@ def check_source_coverage() -> DiagnosticCheck:
     return DiagnosticCheck(
         "source coverage",
         status,
-        f"healthy {healthy}/{source_count}; tracked_files={coverage.get('tracked_files', 0)}; "
+        f"polling only, no receipt comparison: healthy {healthy}/{source_count}; tracked_files={coverage.get('tracked_files', 0)}; "
         f"skipped={coverage.get('skipped', 0)}; redactions={coverage.get('redactions', 0)}",
     )
+
+
+def check_observer() -> list[DiagnosticCheck]:
+    """Only read the small health summary. Doctor must never start a scan."""
+    from .capture_health import folder, ready, status
+
+    try:
+        folder().lstat()
+    except FileNotFoundError:
+        return []
+    except OSError:
+        return [DiagnosticCheck("independent observer", "WARN", "status not accessible")]
+    report = status()
+    detail = ", ".join(f"{key}={report[key]}" for key in ("observer", "recorder", "inventory", "full_check"))
+    checks = [DiagnosticCheck("independent observer", "PASS" if ready(report) else "WARN", detail)]
+    if "summary" in report:
+        findings = report["findings"]
+        checks.append(DiagnosticCheck(
+            "receipt comparison", "WARN" if findings or not ready(report) else "PASS",
+            f"{len(findings)} finding categories in last observation. See rawmem reconcile --status",
+        ))
+    return checks
 
 
 def check_cursor_protocol(ledger: Path) -> DiagnosticCheck:

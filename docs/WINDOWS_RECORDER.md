@@ -5,10 +5,11 @@ answer questions, or continuously monitor browser pages.
 
 ## Current stage
 
-Updated 2026-09-20. The immediate priority is reliable maintainer use of the
-existing capture path. No additional sources or historical bulk backfill are
-scheduled. The public library remains generic; deployment-specific configuration,
-private ledger observations and conversation handoffs stay outside public files.
+Updated 2026-12-14. The v1 recorder and its capture policy remain in place.
+[Independent checks](RECONCILIATION.md) compare authorized transcript
+positions with active-ledger receipts and report observer health separately
+from recording. The optional companion does not backfill, modify cursors,
+assign a session or install itself. Private results stay outside public files.
 
 - The source reliability baseline includes modern Codex `response_item` messages,
   persisted legacy/modern mirror suppression, and the pytest Git-hook capture
@@ -16,10 +17,12 @@ private ledger observations and conversation handoffs stay outside public files.
 - This is a source baseline. The existing EXE preview was not rebuilt for it.
   The public v0.7.1 release also predates these changes; its version string does
   not identify the newer source implementation. No new release was published.
-- The next acceptance is a normal Windows logon with the existing, opted-in
+- The next acceptance remains a normal Windows logon with an opted-in
   capture installation: confirm a fresh heartbeat and process, then compare a
   new user/assistant exchange with the ledger and a bounded export. An unchanged
   source must not append another copy when polled again. Verify the ledger chain.
+  When a companion was enabled, check `rawmem reconcile --status` after the
+  first scan. Confirm both clocks advance and investigate gaps separately.
   Do not force a logoff during ongoing work. Process-restart tests do not prove
   actual Windows logon startup.
 - After that acceptance, use this project in maintenance mode. Reopen development

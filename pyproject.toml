@@ -22,6 +22,7 @@ classifiers = [
 dependencies = []
 
 [project.optional-dependencies]
+reconcile = ["zstandard>=0.23"]
 deepseek-harness = ["zstandard>=0.23"]
 mcp = ["mcp>=1.2"]
 all = ["mcp>=1.2", "zstandard>=0.23"]
@@ -46,6 +47,7 @@ where = ["src"]
   "docs/ARCHITECTURE.md",
   "docs/DEEPSEEK_HARNESS.md",
   "docs/LEDGER_PROTOCOL.md",
+  "docs/RECONCILIATION.md",
   "docs/WINDOWS_RECORDER.md",
   "docs/KIMI_CAPTURE.md",
   "docs/OPENCODE_CLINE_CAPTURE.md",

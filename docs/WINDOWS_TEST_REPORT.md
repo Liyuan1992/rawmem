@@ -1,5 +1,27 @@
 # Windows recorder and source verification
 
+## Independent v1 receipt checks, 2026-12-14
+
+Source installation on Windows with Python 3.12, local Zstandard support and
+Node 24. Tests use fictional inputs, a temporary recorder home and separate
+Git configuration. The initial full run caught a test fixture restoring the
+entire Windows environment and losing empty inherited Git values. Its cleanup
+now restores only the two variables it changes.
+
+| Check | Observed |
+| --- | --- |
+| Python unittest discovery | 136 passed, including 25 independent check tests |
+| Additional privacy and benchmark functions | 4 passed |
+| Browser fixtures | 8 passed |
+| Controlled recorder | Six events across three sources, verified |
+| Independent receipt cases | Late and duplicate receipts, partial and corrupt inputs, missing sources, prefix rollback, conflicting identifiers and inherited turns |
+| Observer lifecycle | Delayed and unavailable heartbeats, transient permission errors, stale observer, single instance, notice and recovery |
+
+The synthetic observer test intercepts the popup. It checks the notification
+decision and durable local notice. It does not establish that a user saw a
+notification or that a future login starts the companion. No preview EXE
+rebuild or package publication is implied by these source checks.
+
 ## Source reliability baseline: 2026-09-20
 
 Scope: existing capture reliability and an explicit handoff, without adding
