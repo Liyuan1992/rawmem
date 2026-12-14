@@ -1,0 +1,27 @@
+tests/test_reconcile.py
+  s_e3699da02bbfbd::t_41682f6aded353 476-514
+  s_e3699da02bbfbd::t_c5aa0d73f89b0a 515
+src/rawmem/capture_health.py
+  s_e3699da02bbfbd::t_50f23cafd124d1 230
+  s_e3699da02bbfbd::t_ec12f3681d3122 229,231-233,235,244-254
+docs/RECONCILIATION.md
+  s_e3699da02bbfbd::t_50f23cafd124d1 117-120
+docs/WINDOWS_TEST_REPORT.md
+  s_e3699da02bbfbd::t_50f23cafd124d1 13,19
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "aac33cc1335851cce29983b764a427741d8c06b0",
+  "prompts": {},
+  "sessions": {
+    "s_e3699da02bbfbd": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26a51-119d-7470-b8f8-9f6a2226400a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "liyuan199289 <liyuan199289@gmail.com>"
+    }
+  }
+}
