@@ -1,0 +1,51 @@
+docs/RECONCILIATION.md
+  s_e3699da02bbfbd::t_7b1e5e4ba81f73 66,93-96,102-125,144-151,154-161,164,181-184
+src/rawmem/capture_health.py
+  s_e3699da02bbfbd::t_7b1e5e4ba81f73 17,104,130-131,170-203,212-215,267,303,324,359,365-366,385-386,388,390-394,403,433,435,442-444
+docs/WINDOWS_TEST_REPORT.md
+  s_e3699da02bbfbd::t_7b1e5e4ba81f73 3-24
+src/rawmem/tailers.py
+  s_e3699da02bbfbd::t_7b1e5e4ba81f73 14,18,31,34-58,72-73,87-88,130-134,156,160,257,266,271-272,275,278,280-282,284-290,751
+src/rawmem/daemon.py
+  s_e3699da02bbfbd::t_7b1e5e4ba81f73 25,215
+src/rawmem/config.py
+  s_e3699da02bbfbd::t_7b1e5e4ba81f73 129
+src/rawmem/incidents.py
+  s_e3699da02bbfbd::t_7b1e5e4ba81f73 1-96
+tests/test_source_incidents.py
+  s_e3699da02bbfbd::t_7b1e5e4ba81f73 1-577
+src/rawmem/diagnostics.py
+  s_e3699da02bbfbd::t_7b1e5e4ba81f73 240-241,243-245
+tests/test_reconcile.py
+  s_e3699da02bbfbd::t_7b1e5e4ba81f73 523-524
+docs/WINDOWS_RECORDER.md
+  s_e3699da02bbfbd::t_7b1e5e4ba81f73 14-18,80,127-158,169-171
+src/rawmem/capture.py
+  s_e3699da02bbfbd::t_7b1e5e4ba81f73 35-36
+README.md
+  s_e3699da02bbfbd::t_7b1e5e4ba81f73 195
+src/rawmem/reconcile.py
+  s_e3699da02bbfbd::t_7b1e5e4ba81f73 55,78-89,99-100,147-148,151-153,206-207,216-217,219-229,237-241,243,245-280,286-287,289,291-297,302,305,314,316,319-320,323-330,341-349,352,355,384-406,422,432-434,441-446,448-449,452-454,494,502,519,523,528-529,531-533,535-536,552-582,590-594,598-601
+src/rawmem/audit_sources.py
+  s_e3699da02bbfbd::t_7b1e5e4ba81f73 177,201-203,208-238,242,250,252,254-256,263,265-285,307-308,340,353,372-373,383-387,393
+src/rawmem/codex.py
+  s_e3699da02bbfbd::t_7b1e5e4ba81f73 1-255
+src/rawmem/ledger.py
+  s_e3699da02bbfbd::t_7b1e5e4ba81f73 8,253-262
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ec96d34c7815f01ec113a96da5657173eaba72f0",
+  "prompts": {},
+  "sessions": {
+    "s_e3699da02bbfbd": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26a51-119d-7470-b8f8-9f6a2226400a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "liyuan199289 <liyuan199289@gmail.com>"
+    }
+  }
+}
