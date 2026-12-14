@@ -114,7 +114,10 @@ seconds cannot represent a healthy observer. A silent computer cannot notify
 you while it is off. The next known gap is noted on resumption.
 
 The initial report preserves existing findings. New position problems have
-one more poll to clear before notification. An unchanged open problem does
+one more poll to clear before notification. For a lagging cursor, reaching
+the previous complete byte boundary clears that backlog even if newer bytes
+are already pending. Growth at a stalled cursor starts a new check even
+when the old backlog was part of the baseline. An unchanged open problem does
 not generate a new popup on each poll. A local Tk popup is best effort in an
 interactive session. The private `reconciliation` directory in the recorder
 home contains `status.json`, a checksummed `proof.json` with file fingerprints,

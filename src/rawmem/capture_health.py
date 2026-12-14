@@ -226,7 +226,13 @@ def changes(previous, proof):
     proof["waiting"], proof["open"] = {}, {}
     if not previous:
         return 0
+    # A "behind" value is a byte cursor, not a count of missing receipts.
+    # Use the preceding file boundaries already stored in the last proof.
+    lag = {fingerprint(file_id + ":behind"): (file_id, row)
+           for file_id, row in previous.get("files", {}).items()
+           if row["cursor"] is not None and row["cursor"] < row["end"]}
     opened = 0
+
     def worsened(value, baseline):
         if isinstance(value, list) and isinstance(baseline, list):
             return value[1] > baseline[1] or (value[1] == baseline[1] and value[0] != baseline[0])
@@ -235,7 +241,17 @@ def changes(previous, proof):
         return value != baseline
 
     for token, value in current.items():
-        if token in open_issues:
+        if token in lag and token in before:
+            file_id, prior = lag[token]
+            if value >= prior["end"]:
+                # The previous tail was consumed. Give the new bytes their own grace period.
+                proof["waiting"][token] = None
+            elif token in waiting or token in open_issues:
+                proof["open"][token] = None
+                opened += int(token not in open_issues)
+            elif value < prior["cursor"] or proof["files"][file_id]["end"] > prior["end"]:
+                proof["waiting"][token] = None
+        elif token in open_issues:
             if worsened(value, open_issues[token]):
                 proof["open"][token] = open_issues[token]
         elif token in waiting:

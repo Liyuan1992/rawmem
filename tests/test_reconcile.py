@@ -473,6 +473,46 @@ class CheckTests(unittest.TestCase):
         new = {"problems": {"gap": [20, 3]}}
         self.assertEqual(health.changes(old, new), 1)
 
+    def test_new_tails_do_not_confirm_previous_lag(self):
+        self.receipt("start", self.write(message("start")))
+        self.cursor()
+        scanner = Reconciler(load_scope())
+        _, prior = scanner.scan()
+        for n in range(8):
+            # Every pass catches the previous end, but a new tail is already visible.
+            self.cursor()
+            self.write(dict(type="event_msg", payload=dict(type="token_count", n=n)))
+            summary, proof = scanner.scan(full=False)
+            self.assertIn("behind", health.findings(summary))
+            self.assertEqual(health.changes(prior, proof), 0)
+            self.assertFalse(proof["open"])
+            prior = json.loads(json.dumps(proof))
+        # Stop advancing the cursor. The same bytes are outstanding twice.
+        _, proof = scanner.scan(full=False)
+        self.assertEqual(health.changes(prior, proof), 1)
+        _, same = scanner.scan(full=False)
+        self.assertEqual(health.changes(proof, same), 0)
+        self.assertEqual(len(same["open"]), 1)
+        self.cursor()
+        _, recovered = scanner.scan(full=False)
+        self.assertEqual(health.changes(same, recovered), 0)
+        self.assertFalse(recovered["open"] or recovered["waiting"])
+
+    def test_growing_backlog_at_an_old_stalled_cursor_is_new(self):
+        self.receipt("start", self.write(message("start")))
+        self.cursor()
+        self.write(dict(type="event_msg", payload=dict(type="token_count")))
+        scanner = Reconciler(load_scope())
+        _, baseline = scanner.scan()
+        _, same = scanner.scan(full=False)
+        self.assertEqual(health.changes(baseline, same), 0)
+        self.assertFalse(same["waiting"])
+        self.write(dict(type="event_msg", payload=dict(type="token_count")))
+        _, growing = scanner.scan(full=False)
+        self.assertEqual(health.changes(same, growing), 0)
+        _, stalled = scanner.scan(full=False)
+        self.assertEqual(health.changes(growing, stalled), 1)
+
     def test_watch_recovers_from_missing_heartbeat_and_exits_without_writing_ledger(self):
         self.receipt("alive", self.write(message("alive")))
         self.cursor()
